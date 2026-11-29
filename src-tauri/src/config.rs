@@ -406,6 +406,11 @@ impl Config {
         self.garantir_tarefa_ativa_valida();
     }
 
+    pub fn limpar_tarefas(&mut self) {
+        self.tarefas.clear();
+        self.tarefa_ativa_id = None;
+    }
+
     pub fn aplicar_template(&mut self, nome_template: &str, substituir: bool) -> bool {
         let template_opt = self
             .templates_tarefas

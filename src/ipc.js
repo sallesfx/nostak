@@ -224,6 +224,10 @@ function simulateTauriCommand(cmd, args) {
             cfg.tarefas = cfg.tarefas.filter(item => item.id !== args.id);
             garantirTarefaAtivaMock(cfg);
             return saveMockConfig(cfg);
+        case 'limpar_tarefas':
+            cfg.tarefas = [];
+            cfg.tarefa_ativa_id = null;
+            return saveMockConfig(cfg);
         case 'selecionar_tarefa_ativa':
             cfg.tarefa_ativa_id = args.id ?? null;
             garantirTarefaAtivaMock(cfg);
