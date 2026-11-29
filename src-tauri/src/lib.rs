@@ -136,6 +136,13 @@ fn remover_tarefa(id: u64, state: tauri::State<AppState>) -> Result<config::Conf
 }
 
 #[command]
+fn limpar_tarefas(state: tauri::State<AppState>) -> Result<config::Config, String> {
+    state.mutate(|cfg| {
+        cfg.limpar_tarefas();
+    })
+}
+
+#[command]
 fn aplicar_template(
     nome_template: Option<String>,
     nome: Option<String>,
@@ -371,6 +378,7 @@ pub fn run() {
             selecionar_tarefa_ativa,
             alternar_tarefa,
             remover_tarefa,
+            limpar_tarefas,
             aplicar_template,
             salvar_template,
             remover_template,

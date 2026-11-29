@@ -71,6 +71,10 @@ export function renderTarefas(tarefas = [], tarefaAtivaId = null) {
 
     const listContainer = document.getElementById('tasks-list');
     const emptyState = document.getElementById('tasks-empty');
+    const btnClearTasks = document.getElementById('btn-clear-tasks');
+    if (btnClearTasks) {
+        btnClearTasks.classList.toggle('hidden', !tarefas || tarefas.length === 0);
+    }
     if (!listContainer) return;
 
     listContainer.innerHTML = '';
@@ -457,6 +461,20 @@ export function initTasks(initialConfig = {}) {
                     checkbox.checked = !checkbox.checked;
                     checkbox.dispatchEvent(new Event('change', { bubbles: true }));
                 }
+            }
+        });
+    }
+
+    const btnClearTasks = document.getElementById('btn-clear-tasks');
+    if (btnClearTasks) {
+        btnClearTasks.addEventListener('click', async () => {
+            try {
+                const configAtualizada = await invokeTauri('limpar_tarefas');
+                if (configAtualizada) {
+                    renderTasksState(configAtualizada);
+                }
+            } catch (err) {
+                console.error('[Nostak] Erro ao limpar todas as tarefas:', err);
             }
         });
     }
