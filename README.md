@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="src/logo_nostak.svg" alt="Nostak Logo" width="128" height="128" />
+  <img src="src/IsotipoNostakV2.svg" alt="Nostak Logo" width="128" height="128" />
 
   # Nostak (Νόστος)
   ### Navegando pelo Foco Profundo • Bloqueador de Distrações Nível SO
@@ -41,9 +41,11 @@ Quando você clica em **Zarpar**, o ruído digital é neutralizado em nível de 
 - 🛡️ **Blindagem Nível Sistema Operacional**: Bloqueio dual-stack IPv4 (`0.0.0.0`) e IPv6 (`::1`) contra contorno por *Happy Eyeballs* (RFC 8305).
 - ⛵ **Aegean Minimalist Focus Design System**: Interface dark zenital livre de distrações, tipografia balanceada (EB Garamond + Geist/Inter) e rigor normativo de acessibilidade **WCAG 2.2 AA**.
 - 📖 **Diário do Navegador & Templates de Rota**: Vincule tarefas ativas ao temporizador e carregue rotas prontas (*Sprint de Código*, *Escrita Técnica*, *Deep Work*) com um clique.
-- 🔔 **Sino Náutico Sintetizado**: Áudio procedural relaxante gerado via Web Audio API local (sem arquivos de som pesados externos).
-- 🗺️ **A Rota para Ítaca**: Acompanhamento tangível de milhas navegadas de foco e sereias (distrações) silenciadas ao longo do tempo.
-- 🔒 **Privacidade Estrita & Offline-First**: 100% dos seus dados permanecem no seu computador. Sem telemetria, sem contas na nuvem, sem anúncios e com Content Security Policy (CSP) fechada (`connect-src 'none'`).
+- 🔔 **Sino Náutico & Notificações Nativas**: Áudio procedural local (Web Audio API) + notificações nativas do SO em PT/EN e tooltip ao vivo na bandeja do sistema.
+- ⏱️ **Timer Contínuo no Backend & Pausa Longa**: O cronômetro roda no Rust independentemente da aba aberta, com ciclos Pomodoro e pausa longa automática a cada 4 sessões.
+- 📊 **A Rota para Ítaca & Sequência Diária**: Acompanhamento de milhas navegadas, foco de hoje, sequência de dias consecutivos (streak) e sereias silenciadas.
+- 🎛️ **Controle Granular de Bloqueio**: Ative categorias inteiras ou escolha domínios individuais dentro de cada categoria.
+- 🔒 **Privacidade Estrita & 100% Offline**: Fontes e ícones embutidos localmente, zero telemetria, sem contas na nuvem e CSP totalmente fechada (`connect-src 'none'`).
 - ⚡ **Desbloqueio de Emergência & Autorrecuperação**: Rotinas no Rust desfazem bloqueios graciosamente em caso de interrupção inesperada do processo (`SIGINT`/`SIGTERM`/panic hook).
 
 ---

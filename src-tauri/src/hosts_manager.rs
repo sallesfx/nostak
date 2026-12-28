@@ -77,16 +77,25 @@ pub fn get_hosts_path() -> &'static str {
 /// Limpa o cache de DNS do sistema operacional para garantir que os bloqueios
 /// entrem em vigor instantaneamente em qualquer navegador ou aplicação.
 pub fn flush_dns_cache() {
-    if cfg!(target_os = "windows") {
-        // No Windows: ipconfig /flushdns
-        let _ = Command::new("ipconfig").arg("/flushdns").output();
-    } else if cfg!(target_os = "macos") {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = Command::new("ipconfig")
+            .arg("/flushdns")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    #[cfg(target_os = "macos")]
+    {
         // No macOS: limpa a dscacheutil e reinicia o serviço mDNSResponder
         let _ = Command::new("dscacheutil").arg("-flushcache").output();
         let _ = Command::new("killall")
             .args(["-HUP", "mDNSResponder"])
             .output();
-    } else if cfg!(target_os = "linux") {
+    }
+    #[cfg(target_os = "linux")]
+    {
         // No Linux (distros modernas com systemd-resolved, como Linux Mint e Ubuntu)
         let _ = Command::new("resolvectl").arg("flush-caches").output();
     }
@@ -135,12 +144,17 @@ pub fn write_atomic_system_file(dest_path: &str, content: &str) -> io::Result<()
 
 /// Aplica o conteúdo do bloco no arquivo hosts via helper do Polkit ou pkexec tee como fallback
 #[cfg(target_os = "linux")]
-fn write_hosts_elevated(hosts_path: &str, new_content: &str, is_clear: bool) -> io::Result<()> {
+fn write_hosts_elevated(
+    hosts_path: &str,
+    full_content: &str,
+    block_only: Option<&str>,
+    is_clear: bool,
+) -> io::Result<()> {
     use std::process::Stdio;
 
     // 1. Primeiro tenta o nostak-helper registrado no Polkit (sem senha interativa)
     let helper_path = "/usr/lib/nostak/nostak-helper";
-    if Path::new(helper_path).exists() {
+    if Path::new(helper_path).exists() && (is_clear || block_only.is_some()) {
         let action = if is_clear { "clear" } else { "apply" };
         let mut child = Command::new("pkexec")
             .arg(helper_path)
@@ -151,8 +165,8 @@ fn write_hosts_elevated(hosts_path: &str, new_content: &str, is_clear: bool) -> 
             .spawn()?;
 
         if !is_clear {
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(new_content.as_bytes())?;
+            if let (Some(block), Some(mut stdin)) = (block_only, child.stdin.take()) {
+                stdin.write_all(block.as_bytes())?;
                 stdin.flush()?;
             }
         }
@@ -167,7 +181,7 @@ fn write_hosts_elevated(hosts_path: &str, new_content: &str, is_clear: bool) -> 
         );
     }
 
-    // 2. Fallback para pkexec tee
+    // 2. Fallback para pkexec tee (recebe o conteúdo completo do arquivo hosts)
     let mut child = Command::new("pkexec")
         .args(["tee", hosts_path])
         .stdin(Stdio::piped())
@@ -176,7 +190,7 @@ fn write_hosts_elevated(hosts_path: &str, new_content: &str, is_clear: bool) -> 
         .spawn()?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(new_content.as_bytes())?;
+        stdin.write_all(full_content.as_bytes())?;
         stdin.flush()?;
     }
 
@@ -243,25 +257,30 @@ fn write_hosts_elevated_macos(new_content: &str) -> io::Result<()> {
 }
 
 /// Escreve no arquivo hosts de forma atômica e segura.
-/// Se faltarem privilégios, eleva via canal seguro stdin com helper Polkit no Linux ou osascript no macOS.
-fn write_hosts_file(new_content: &str, is_clear: bool) -> io::Result<()> {
+/// Se faltarem privilégios, eleva via canal seguro stdin com helper Polkit no Linux (recebendo
+/// apenas o bloco de domínios em `block_only`) ou osascript no macOS.
+fn write_hosts_file(
+    full_content: &str,
+    block_only: Option<&str>,
+    is_clear: bool,
+) -> io::Result<()> {
     let hosts_path = get_hosts_path();
 
-    match write_atomic_system_file(hosts_path, new_content) {
+    match write_atomic_system_file(hosts_path, full_content) {
         Ok(_) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             #[cfg(target_os = "linux")]
             {
-                write_hosts_elevated(hosts_path, new_content, is_clear)
+                write_hosts_elevated(hosts_path, full_content, block_only, is_clear)
             }
             #[cfg(target_os = "macos")]
             {
-                let _ = is_clear;
-                write_hosts_elevated_macos(new_content)
+                let _ = (block_only, is_clear);
+                write_hosts_elevated_macos(full_content)
             }
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             {
-                let _ = is_clear;
+                let _ = (block_only, is_clear);
                 Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "Permissão negada. Execute o aplicativo como Administrador para alterar o arquivo hosts.",
@@ -312,17 +331,12 @@ pub fn build_hosts_block(domains: &[&str]) -> String {
     new_block
 }
 
-/// Adiciona uma lista de sites ao arquivo hosts apontando para 0.0.0.0 (IPv4) e ::1 (IPv6)
-pub fn block_domains(domains: &[&str]) -> io::Result<()> {
-    create_backup()?;
-
-    let hosts_path = get_hosts_path();
-    let raw_content = fs::read_to_string(hosts_path).unwrap_or_default();
-
-    // Remove qualquer bloco anterior do Nostak para evitar duplicatas
-    let mut base_lines = Vec::new();
+/// Remove o bloco do Nostak de um conteúdo textual do arquivo hosts sem duplicar linhas base.
+pub fn strip_block_from_hosts_content(existing: &str) -> String {
+    let mut filtered_lines = Vec::new();
     let mut inside_block = false;
-    for line in raw_content.lines() {
+
+    for line in existing.lines() {
         if line.trim() == START_MARKER {
             inside_block = true;
             continue;
@@ -332,20 +346,53 @@ pub fn block_domains(domains: &[&str]) -> io::Result<()> {
             continue;
         }
         if !inside_block {
-            base_lines.push(line);
+            filtered_lines.push(line);
         }
     }
 
-    let new_block = build_hosts_block(domains);
-
-    let mut full_text = base_lines.join("\n");
-    if !full_text.ends_with('\n') {
-        full_text.push('\n');
+    while filtered_lines.last().is_some_and(|l| l.trim().is_empty()) {
+        filtered_lines.pop();
     }
-    full_text.push_str(&new_block);
-    full_text.push('\n');
 
-    write_hosts_file(&full_text, false)?;
+    let mut out = filtered_lines.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+/// Constrói de forma pura e idempotente o novo conteúdo do arquivo hosts com o bloco aplicado.
+pub fn apply_block_to_hosts_content(existing: &str, domains: &[&str]) -> String {
+    let base = strip_block_from_hosts_content(existing);
+    let new_block = build_hosts_block(domains);
+    if base.is_empty() {
+        format!("{}\n", new_block)
+    } else {
+        format!("{}\n{}\n", base, new_block)
+    }
+}
+
+/// Adiciona uma lista de sites ao arquivo hosts apontando para 0.0.0.0 (IPv4) e ::1 (IPv6)
+pub fn block_domains(domains: &[&str]) -> io::Result<()> {
+    let has_valid_domain = domains
+        .iter()
+        .any(|d| validate_and_normalize_domain(d).is_ok());
+
+    if !has_valid_domain {
+        if has_active_blocks() {
+            unblock_domains()?;
+        }
+        return Ok(());
+    }
+
+    create_backup()?;
+
+    let hosts_path = get_hosts_path();
+    let raw_content = fs::read_to_string(hosts_path).unwrap_or_default();
+    let new_block = build_hosts_block(domains);
+    let full_text = apply_block_to_hosts_content(&raw_content, domains);
+
+    write_hosts_file(&full_text, Some(&new_block), false)?;
     flush_dns_cache();
 
     println!("[Nostak] Domínios bloqueados e cache de DNS limpo!");
@@ -373,25 +420,8 @@ pub fn unblock_domains() -> io::Result<()> {
         return Ok(());
     }
 
-    let mut filtered_lines = Vec::new();
-    let mut inside_block = false;
-
-    for line in content.lines() {
-        if line.trim() == START_MARKER {
-            inside_block = true;
-            continue;
-        }
-        if line.trim() == END_MARKER {
-            inside_block = false;
-            continue;
-        }
-        if !inside_block {
-            filtered_lines.push(line);
-        }
-    }
-
-    let new_content = filtered_lines.join("\n") + "\n";
-    write_hosts_file(&new_content, true)?;
+    let new_content = strip_block_from_hosts_content(&content);
+    write_hosts_file(&new_content, None, true)?;
     flush_dns_cache();
 
     println!("[Nostak] Domínios desbloqueados e cache de DNS limpo!");
@@ -490,5 +520,25 @@ mod tests {
         assert!(block.contains("::1 reddit.com\n"));
         assert!(block.contains("0.0.0.0 www.reddit.com\n"));
         assert!(block.contains("::1 www.reddit.com\n"));
+    }
+
+    #[test]
+    fn test_apply_block_idempotent_no_duplication() {
+        let base = "127.0.0.1 localhost\n::1 localhost\n";
+        let mut content = base.to_string();
+        let first = apply_block_to_hosts_content(&content, &["youtube.com"]);
+        content = first.clone();
+
+        for _ in 0..4 {
+            content = apply_block_to_hosts_content(&content, &["youtube.com"]);
+        }
+
+        assert_eq!(content, first);
+        assert_eq!(content.matches("127.0.0.1 localhost").count(), 1);
+        assert_eq!(content.matches(START_MARKER).count(), 1);
+        assert_eq!(content.matches(END_MARKER).count(), 1);
+
+        let stripped = strip_block_from_hosts_content(&content);
+        assert_eq!(stripped, base);
     }
 }

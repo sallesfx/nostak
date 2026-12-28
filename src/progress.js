@@ -85,15 +85,25 @@ export function renderDashboardProgress(progresso = {}) {
         windProgressbar.setAttribute('aria-valuetext', `${t('metrics.wind')}: ${windText}`);
     }
 
-    // 4. Cards de Estatísticas Rápidas (Horas Foco & Total de Milhas)
+    // 4. Cards de Estatísticas Rápidas (Horas Foco, Total de Milhas, Hoje e Sequência)
     const statHours = document.getElementById('stat-hours-total');
     const statMiles = document.getElementById('stat-miles-total');
+    const statToday = document.getElementById('stat-today-minutes');
+    const statStreak = document.getElementById('stat-streak-days');
+    const minutosHoje = progresso.minutos_hoje || 0;
+    const sequenciaDias = progresso.sequencia_dias || 0;
     if (statHours) {
         const hours = (totalMinutos / 60).toFixed(1);
         statHours.textContent = `${hours.endsWith('.0') ? hours.slice(0, -2) : hours}h`;
     }
     if (statMiles) {
         statMiles.textContent = `${totalMinutos}`;
+    }
+    if (statToday) {
+        statToday.textContent = `${minutosHoje}m`;
+    }
+    if (statStreak) {
+        statStreak.textContent = `${sequenciaDias}d`;
     }
 }
 
@@ -130,15 +140,30 @@ export function renderJourneyPage(progresso = {}) {
         markerLabel.textContent = t('journey.marker_you');
     }
 
-    // 2. Contadores Principais (Milhas Náuticas de Foco e Distrações Bloqueadas)
+    // 2. Contadores Principais (Milhas Náuticas, Distrações, Hoje e Sequência)
     const milesEl = document.getElementById('journey-total-miles');
     const sirensEl = document.getElementById('journey-total-sirens');
+    const todayEl = document.getElementById('journey-today-miles');
+    const streakEl = document.getElementById('journey-streak-days');
+    const streakRecordEl = document.getElementById('journey-streak-record');
     const locale = isEn ? 'en-US' : 'pt-BR';
+    const minutosHoje = progresso.minutos_hoje || 0;
+    const sequenciaDias = progresso.sequencia_dias || 0;
+    const maiorSequencia = progresso.maior_sequencia_dias || 0;
     if (milesEl) {
         milesEl.innerHTML = `${totalMinutos.toLocaleString(locale)} <span class="text-headline-sm font-headline-sm opacity-60">${t('journey.unit_min')}</span>`;
     }
     if (sirensEl) {
         sirensEl.innerHTML = `${sereias.toLocaleString(locale)} <span class="text-headline-sm font-headline-sm opacity-60">${t('journey.unit_sirens')}</span>`;
+    }
+    if (todayEl) {
+        todayEl.innerHTML = `${minutosHoje.toLocaleString(locale)} <span class="text-headline-sm font-headline-sm opacity-60">${t('journey.unit_min')}</span>`;
+    }
+    if (streakEl) {
+        streakEl.innerHTML = `${sequenciaDias.toLocaleString(locale)} <span class="text-headline-sm font-headline-sm opacity-60">${t('journey.unit_days')}</span>`;
+    }
+    if (streakRecordEl) {
+        streakRecordEl.textContent = t('journey.streak_record', { days: maiorSequencia });
     }
 
     // 3. Conquista 1: Âncora de Aço (Meta: sessão ininterrupta de 90 min)

@@ -6,6 +6,7 @@
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <title data-i18n="meta.title_default">Nostak - Navegando pelo Foco Profundo</title>
     <link rel="icon" type="image/svg+xml" href="./IsotipoNostakV2.svg" />
+    <link rel="stylesheet" href="./fonts/fonts.css" />
     <link rel="stylesheet" href="./tailwind-dist.css" />
     <link rel="stylesheet" href="./styles.css" />
     <script src="./components.js" type="module"></script>
@@ -35,6 +36,11 @@
                             <span
                                 class="font-label-md text-label-md text-secondary uppercase tracking-widest px-2.5 py-1 border border-secondary/40 bg-secondary-container/20 rounded-sm"
                                 id="status-badge" data-i18n="timer.status_idle">Aguardando</span>
+                        </div>
+                        <div class="absolute top-4 right-4 z-20">
+                            <span
+                                class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest px-2.5 py-1 border border-outline-variant bg-surface-container/60 rounded-sm tabular-nums"
+                                id="cycle-badge">Ciclo 1/4</span>
                         </div>
                         <!-- 1. Idle State Content -->
                         <div class="state-content state-content-idle flex-col items-center z-10 w-full p-12">
@@ -74,6 +80,7 @@
                                     Zarpar
                                 </button>
                             </div>
+                            <p data-i18n="timer.shortcut_hint" class="mt-4 text-[11px] font-label-sm text-on-surface-variant/60 tracking-wider uppercase">Espaço: Zarpar / Pausar</p>
                         </div>
 
                         <!-- Modal de Personalização do Temporizador -->
@@ -295,7 +302,15 @@
                                 <h3 data-i18n="tasks.title" class="font-headline-md text-headline-md text-on-surface">Diário do Navegador</h3>
                                 <p data-i18n="tasks.subtitle" class="font-label-sm text-xs text-on-surface-variant mt-0.5">Conecte tarefas ao temporizador e acompanhe suas sessões de foco</p>
                             </div>
-                            <div class="flex items-center gap-3">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button
+                                    id="btn-clear-completed"
+                                    type="button"
+                                    data-i18n-title="tasks.btn_clear_completed_title"
+                                    title="Remover apenas as tarefas concluídas"
+                                    class="hidden text-on-surface-variant font-label-md text-xs flex items-center gap-1 hover:text-primary transition-colors uppercase tracking-wider px-2.5 py-1.5 border border-outline-variant rounded-sm bg-surface-container">
+                                    <span class="material-symbols-outlined text-sm">cleaning_services</span> <span data-i18n="tasks.btn_clear_completed">Limpar Concluídas</span>
+                                </button>
                                 <button
                                     id="btn-clear-tasks"
                                     type="button"
@@ -387,11 +402,11 @@
                                     class="bg-surface-container-low border border-outline-variant rounded-sm px-3 py-2.5 text-xs font-label-md uppercase tracking-wider text-primary focus:border-primary transition-colors sm:w-36"
                                 >
                                     <option value="1" data-i18n="tasks.session_option_1">1 Sessão</option>
-                                    <option value="2">2 Sessões</option>
-                                    <option value="3">3 Sessões</option>
-                                    <option value="4">4 Sessões</option>
-                                    <option value="5">5 Sessões</option>
-                                    <option value="6">6 Sessões</option>
+                                    <option value="2" data-i18n="tasks.session_option_2">2 Sessões</option>
+                                    <option value="3" data-i18n="tasks.session_option_3">3 Sessões</option>
+                                    <option value="4" data-i18n="tasks.session_option_4">4 Sessões</option>
+                                    <option value="5" data-i18n="tasks.session_option_5">5 Sessões</option>
+                                    <option value="6" data-i18n="tasks.session_option_6">6 Sessões</option>
                                 </select>
                                 <label for="select-task-category" data-i18n="tasks.category_aria" class="sr-only">Categoria da tarefa</label>
                                 <select
@@ -605,12 +620,22 @@
                         <div class="bg-surface-container-low border border-outline-variant rounded p-4">
                             <div data-i18n="metrics.hours_focus" class="font-label-sm text-label-sm text-on-surface-variant uppercase mb-1">Horas em Foco
                             </div>
-                            <div id="stat-hours-total" class="font-headline-md text-headline-md text-primary">0h</div>
+                            <div id="stat-hours-total" class="font-headline-md text-headline-md text-primary tabular-nums">0h</div>
                         </div>
                         <div class="bg-surface-container-low border border-outline-variant rounded p-4">
                             <div data-i18n="metrics.total_miles" class="font-label-sm text-label-sm text-on-surface-variant uppercase mb-1">Total de
                                 Milhas</div>
-                            <div id="stat-miles-total" class="font-headline-md text-headline-md text-secondary">0</div>
+                            <div id="stat-miles-total" class="font-headline-md text-headline-md text-secondary tabular-nums">0</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-outline-variant rounded p-4">
+                            <div data-i18n="metrics.today_focus" class="font-label-sm text-label-sm text-on-surface-variant uppercase mb-1">Foco Hoje
+                            </div>
+                            <div id="stat-today-minutes" class="font-headline-md text-headline-md text-tertiary tabular-nums">0m</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-outline-variant rounded p-4">
+                            <div data-i18n="metrics.streak_days" class="font-label-sm text-label-sm text-on-surface-variant uppercase mb-1">Sequência
+                            </div>
+                            <div id="stat-streak-days" class="font-headline-md text-headline-md text-primary tabular-nums">0d</div>
                         </div>
                     </div>
                 </aside>
