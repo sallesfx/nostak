@@ -11,7 +11,7 @@
     <meta property="og:url" content="https://nostak.app">
     <meta property="og:title" content="Nostak — Foco Profundo &amp; Produtividade Desktop em Rust">
     <meta property="og:description" content="Trave as distrações digitais diretamente no sistema operacional durante seus ciclos Pomodoro.">
-    <meta property="og:image" content="https://nostak.app/IsotipoNostakV2.svg">
+    <meta property="og:image" content="https://nostak.app/og-image.png">
     <meta name="twitter:card" content="summary_large_image">
 
     <link rel="icon" type="image/svg+xml" href="./IsotipoNostakV2.svg">
@@ -162,7 +162,7 @@
                         <span>Baixar o Nostak — Leva menos de 30 segundos</span>
                     </a>
                     <span class="text-xs text-content-subtle tracking-normal">
-                        Gratuito e de código aberto. Compatível com Linux e Windows. Sem login, sem anúncios e sem rastreadores de dados.
+                        Gratuito e de código aberto. Compatível com Linux, Windows e macOS. Sem login, sem anúncios e sem rastreadores de dados.
                     </span>
                 </div>
 
@@ -349,9 +349,9 @@
 
                     <div class="p-6 bg-surface-low border border-content-border/60 rounded-sm hover:border-content-border transition-colors">
                         <span class="material-symbols-outlined text-brand-tertiary text-2xl mb-4">notifications_active</span>
-                        <h3 class="font-serif text-xl text-content-main mb-2">Descanso Automático em Porto</h3>
+                        <h3 class="font-serif text-xl text-content-main mb-2">Bandeja, Notificações &amp; Pausa Longa</h3>
                         <p class="text-xs sm:text-sm text-content-muted leading-relaxed">
-                            Ao zerar o cronômetro de foco, a badalada náutica soa e as conexões de rede são liberadas sozinhas — garantindo que sua energia mental seja recarregada sem reconfigurações manuais.
+                            O cronômetro continua firme no backend Rust mesmo minimizado na bandeja, com notificações nativas, tooltip ao vivo, pausa longa automática e fontes 100% offline.
                         </p>
                     </div>
 
@@ -535,7 +535,7 @@
                             Downloads Oficiais &amp; Verificados
                         </span>
                         <span id="download-version-badge" class="text-[11px] font-mono text-content-subtle bg-surface-low px-2 py-0.5 rounded border border-content-border/50">
-                            v0.1.7 (Estável)
+                            v0.2.0 (Estável)
                         </span>
                     </div>
 
@@ -557,7 +557,7 @@
 
                     <!-- Painel Linux: Downloads Diretos -->
                     <div id="panel-os-linux" role="tabpanel" aria-labelledby="tab-os-linux" class="panel-os w-full flex flex-col gap-3">
-                        <a id="dl-linux-deb" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_0.1.7_amd64.deb" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-primary/40 hover:border-brand-primary rounded-sm transition-all flex items-center justify-between text-left group">
+                        <a id="dl-linux-deb" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_0.2.0_amd64.deb" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-primary/40 hover:border-brand-primary rounded-sm transition-all flex items-center justify-between text-left group">
                             <div class="flex items-center gap-3">
                                 <span class="material-symbols-outlined text-brand-primary text-2xl group-hover:scale-110 transition-transform">download</span>
                                 <div>
@@ -572,7 +572,7 @@
                         </a>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <a id="dl-linux-rpm" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak-0.1.7-1.x86_64.rpm" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
+                            <a id="dl-linux-rpm" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak-0.2.0-1.x86_64.rpm" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
                                 <div class="flex items-center gap-2.5">
                                     <span class="material-symbols-outlined text-brand-secondary text-xl">download</span>
                                     <div>
@@ -582,7 +582,7 @@
                                 </div>
                             </a>
 
-                            <a id="dl-linux-appimage" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_0.1.7_amd64.AppImage" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
+                            <a id="dl-linux-appimage" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_0.2.0_amd64.AppImage" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
                                 <div class="flex items-center gap-2.5">
                                     <span class="material-symbols-outlined text-content-muted text-xl">download</span>
                                     <div>
@@ -596,7 +596,7 @@
 
                     <!-- Painel Windows: Downloads Diretos -->
                     <div id="panel-os-windows" role="tabpanel" aria-labelledby="tab-os-windows" class="panel-os hidden w-full flex flex-col gap-3">
-                        <a id="dl-windows-exe" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_0.1.7_x64-setup.exe" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-primary/40 hover:border-brand-primary rounded-sm transition-all flex items-center justify-between text-left group">
+                        <a id="dl-windows-exe" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_0.2.0_x64-setup.exe" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-primary/40 hover:border-brand-primary rounded-sm transition-all flex items-center justify-between text-left group">
                             <div class="flex items-center gap-3">
                                 <span class="material-symbols-outlined text-brand-primary text-2xl group-hover:scale-110 transition-transform">download</span>
                                 <div>
@@ -610,7 +610,7 @@
                             <span class="material-symbols-outlined text-content-subtle group-hover:text-brand-primary transition-colors">arrow_forward</span>
                         </a>
 
-                        <a id="dl-windows-msi" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_0.1.7_x64_en-US.msi" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
+                        <a id="dl-windows-msi" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_0.2.0_x64_en-US.msi" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
                             <div class="flex items-center gap-2.5">
                                 <span class="material-symbols-outlined text-brand-secondary text-xl">download</span>
                                 <div>
@@ -623,7 +623,7 @@
 
                     <!-- Painel macOS: Downloads Diretos -->
                     <div id="panel-os-macos" role="tabpanel" aria-labelledby="tab-os-macos" class="panel-os hidden w-full flex flex-col gap-3">
-                        <a id="dl-macos-dmg" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_0.1.7_aarch64.dmg" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-secondary/40 hover:border-brand-secondary rounded-sm transition-all flex items-center justify-between text-left group">
+                        <a id="dl-macos-dmg" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_0.2.0_aarch64.dmg" class="p-4 bg-surface-low hover:bg-surface-base border border-brand-secondary/40 hover:border-brand-secondary rounded-sm transition-all flex items-center justify-between text-left group">
                             <div class="flex items-center gap-3">
                                 <span class="material-symbols-outlined text-brand-secondary text-2xl group-hover:scale-110 transition-transform">download</span>
                                 <div>
@@ -637,7 +637,7 @@
                             <span class="material-symbols-outlined text-content-subtle group-hover:text-brand-secondary transition-colors">arrow_forward</span>
                         </a>
 
-                        <a id="dl-macos-tar" href="https://github.com/sallesfx/nostak/releases/download/0.1.7/Nostak_aarch64.app.tar.gz" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
+                        <a id="dl-macos-tar" href="https://github.com/sallesfx/nostak/releases/download/v0.2.0/Nostak_aarch64.app.tar.gz" class="p-3 bg-surface-low hover:bg-surface-base border border-content-border/60 hover:border-content-border rounded-sm transition-all flex items-center justify-between text-left group">
                             <div class="flex items-center gap-2.5">
                                 <span class="material-symbols-outlined text-content-muted text-xl">download</span>
                                 <div>
@@ -693,7 +693,7 @@
                 <ul class="space-y-2.5">
                     <li><a href="https://github.com/sallesfx/nostak/issues" target="_blank" rel="noopener noreferrer" class="hover:text-brand-primary transition-colors">Reportar Problema (Issue)</a></li>
                     <li><a href="#faq" class="hover:text-brand-primary transition-colors">Termos &amp; Privacidade Local</a></li>
-                    <li><a href="https://instagram.com/sallesfx" target="_blank" rel="noopener noreferrer" class="hover:text-brand-primary transition-colors">Instagram @sallesfx</a></li>
+                    <li><a href="https://www.instagram.com/nostak.app" target="_blank" rel="noopener noreferrer" class="hover:text-brand-primary transition-colors">Instagram @nostak.app</a></li>
                 </ul>
             </div>
 

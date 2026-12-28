@@ -4,6 +4,7 @@ import { t, getLanguage } from './i18n.js';
 
 let currentSites = [];
 let lastRenderedBlockConfig = null;
+const expandedCategories = new Set();
 
 function sanitizeDomain(raw) {
     if (!raw) return '';
@@ -14,7 +15,7 @@ function sanitizeDomain(raw) {
         .split('/')[0]
         .split('?')[0]
         .split('#')[0]
-        .replace(/\.+$/, '') // Remove pontos finais à direita digitados por engano
+        .replace(/\.+$/, '')
         .trim();
 }
 
@@ -30,7 +31,6 @@ function validateDomain(raw) {
     if (clean.includes(' ')) {
         return t('blocklist.val_spaces');
     }
-    // Exige TLD final alfabético com pelo menos 2 caracteres (ex: .com, .br, .tech, .globo)
     const domainRegex = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
     if (!domainRegex.test(clean)) {
         return t('blocklist.val_format');
@@ -45,8 +45,10 @@ export function renderConfiguracoes(config) {
     if (!config) return;
     lastRenderedBlockConfig = config;
 
-    // Atualiza os interruptores das categorias
     const ativas = config.categorias_ativas || [];
+    const desativados = new Set((config.dominios_desativados || []).map(d => d.toLowerCase()));
+    const categoriasMap = config.categorias || {};
+
     document.querySelectorAll('[data-category]').forEach(card => {
         const catId = card.getAttribute('data-category');
         const input = card.querySelector('.toggle-input');
@@ -61,6 +63,45 @@ export function renderConfiguracoes(config) {
             statusLabel.textContent = isAtiva ? t('blocklist.status_enabled') : t('blocklist.status_disabled');
             statusLabel.classList.toggle('text-on-surface-variant', !isAtiva);
             statusLabel.classList.toggle('text-primary', isAtiva);
+        }
+
+        // Controle granular de domínios dentro da categoria
+        const domains = Array.isArray(categoriasMap[catId]) ? categoriasMap[catId] : [];
+        const activeCount = domains.filter(d => !desativados.has(d.toLowerCase())).length;
+        const expandBtn = card.querySelector('.btn-toggle-domains');
+        const expandLabel = card.querySelector('.domains-btn-label');
+        const expandIcon = card.querySelector('.domains-expand-icon');
+        const panel = card.querySelector('.category-domains');
+
+        if (expandLabel) {
+            expandLabel.textContent = t('blocklist.btn_expand_domains', { active: activeCount, total: domains.length });
+        }
+
+        const isExpanded = expandedCategories.has(catId);
+        if (expandBtn) expandBtn.setAttribute('aria-expanded', String(isExpanded));
+        if (expandIcon) expandIcon.textContent = isExpanded ? 'expand_less' : 'expand_more';
+
+        if (panel) {
+            panel.classList.toggle('hidden', !isExpanded);
+            panel.innerHTML = '';
+            domains.forEach(dom => {
+                const enabled = !desativados.has(dom.toLowerCase());
+                const row = document.createElement('label');
+                row.className = 'flex items-center gap-2 text-xs text-on-surface-variant hover:text-on-surface cursor-pointer select-none py-0.5';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.className = 'domain-toggle-checkbox w-3.5 h-3.5 shrink-0';
+                cb.checked = enabled;
+                cb.setAttribute('data-domain', dom);
+
+                const txt = document.createElement('span');
+                txt.className = 'truncate font-mono text-[11px]';
+                txt.textContent = dom;
+
+                row.append(cb, txt);
+                panel.appendChild(row);
+            });
         }
     });
 
@@ -86,15 +127,30 @@ export function renderConfiguracoes(config) {
                 item.className = 'flex items-center justify-between bg-surface-container-low border border-outline-variant rounded-sm px-4 py-3 group hover:border-outline transition-colors';
                 const removeTitle = getLanguage() === 'en' ? 'Remove Siren' : 'Remover Sereia';
                 const removeAria = t('blocklist.btn_remove_aria', { domain: site });
-                item.innerHTML = `
-                    <div class="flex items-center gap-3 overflow-hidden">
-                        <span class="material-symbols-outlined text-secondary text-xl">block</span>
-                        <span class="font-body-md text-sm text-on-surface truncate">${site}</span>
-                    </div>
-                    <button type="button" class="btn-remove-site text-on-surface-variant hover:text-error hover:bg-error/10 w-7 h-7 flex items-center justify-center transition-colors rounded-sm shrink-0" data-site="${site}" title="${removeTitle}" aria-label="${removeAria}">
-                        <span class="material-symbols-outlined text-lg" aria-hidden="true">close</span>
-                    </button>
-                `;
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-3 overflow-hidden';
+                const icon = document.createElement('span');
+                icon.className = 'material-symbols-outlined text-secondary text-xl';
+                icon.textContent = 'block';
+                const nameEl = document.createElement('span');
+                nameEl.className = 'font-body-md text-sm text-on-surface truncate';
+                nameEl.textContent = site;
+                left.append(icon, nameEl);
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-remove-site text-on-surface-variant hover:text-error hover:bg-error/10 w-7 h-7 flex items-center justify-center transition-colors rounded-sm shrink-0';
+                btn.setAttribute('data-site', site);
+                btn.title = removeTitle;
+                btn.setAttribute('aria-label', removeAria);
+                const closeIcon = document.createElement('span');
+                closeIcon.className = 'material-symbols-outlined text-lg';
+                closeIcon.setAttribute('aria-hidden', 'true');
+                closeIcon.textContent = 'close';
+                btn.appendChild(closeIcon);
+
+                item.append(left, btn);
                 listContainer.appendChild(item);
             });
         }
@@ -125,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const statusLabel = card.querySelector('.category-status');
 
             if (statusLabel) {
-                statusLabel.textContent = ativa ? 'Ativado' : 'Desativado';
+                statusLabel.textContent = ativa ? t('blocklist.status_enabled') : t('blocklist.status_disabled');
                 statusLabel.classList.toggle('text-on-surface-variant', !ativa);
                 statusLabel.classList.toggle('text-primary', ativa);
             }
@@ -139,6 +195,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.error(`[Nostak] Erro ao alternar categoria ${catId}:`, err);
                 e.target.checked = !ativa;
                 e.target.setAttribute('aria-checked', String(!ativa));
+                await nostakAlert({
+                    title: t('blocklist.alert_toggle_error_title'),
+                    message: t('blocklist.alert_toggle_error_msg') + err,
+                    type: 'error'
+                });
+            }
+        });
+    });
+
+    // Expandir/recolher e alternar domínios individuais dentro de cada categoria
+    document.querySelectorAll('[data-category]').forEach(card => {
+        const catId = card.getAttribute('data-category');
+        card.querySelector('.btn-toggle-domains')?.addEventListener('click', () => {
+            if (expandedCategories.has(catId)) {
+                expandedCategories.delete(catId);
+            } else {
+                expandedCategories.add(catId);
+            }
+            if (lastRenderedBlockConfig) renderConfiguracoes(lastRenderedBlockConfig);
+        });
+
+        card.querySelector('.category-domains')?.addEventListener('change', async (e) => {
+            const cb = e.target.closest('.domain-toggle-checkbox');
+            if (!cb) return;
+            const dominio = cb.getAttribute('data-domain');
+            const ativo = cb.checked;
+            try {
+                const configAtualizada = await invokeTauri('alternar_dominio_categoria', { dominio, ativo });
+                if (configAtualizada) {
+                    renderConfiguracoes(configAtualizada);
+                }
+            } catch (err) {
+                console.error(`[Nostak] Erro ao alternar domínio ${dominio}:`, err);
+                cb.checked = !ativo;
             }
         });
     });
@@ -167,14 +257,12 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     if (inputSite) {
-        // Limpa erro silenciosamente na digitação
         inputSite.addEventListener('input', () => {
             if (inputSite.getAttribute('aria-invalid') === 'true') {
                 clearError();
             }
         });
 
-        // Validação não-bloqueante no blur
         inputSite.addEventListener('blur', () => {
             const val = inputSite.value.trim();
             if (val) {
@@ -211,7 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     renderConfiguracoes(configAtualizada);
                 }
             } catch (err) {
-                showError('Não foi possível adicionar o domínio: ' + err);
+                showError(t('blocklist.alert_add_error_msg') + err);
                 inputSite.focus();
             }
         });
@@ -234,8 +322,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } catch (err) {
                 await nostakAlert({
-                    title: 'Lista de Bloqueio',
-                    message: 'Não foi possível remover a Sereia: ' + err,
+                    title: t('blocklist.alert_remove_title'),
+                    message: t('blocklist.alert_remove_msg') + err,
                     type: 'error'
                 });
             }
@@ -248,4 +336,3 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 });
-

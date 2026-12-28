@@ -12,6 +12,18 @@ fn default_one() -> u64 {
     1
 }
 
+fn default_long_break() -> u64 {
+    15
+}
+
+fn default_cycles_long_break() -> u64 {
+    4
+}
+
+pub fn today_date_str() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tarefa {
     pub id: u64,
@@ -45,6 +57,43 @@ pub struct Progresso {
     pub sessoes_interrompidas: u64,
     pub maior_sessao_minutos: u64,
     pub sereias_silenciadas: u64,
+    #[serde(default)]
+    pub minutos_hoje: u64,
+    #[serde(default)]
+    pub sessoes_hoje: u64,
+    #[serde(default)]
+    pub ultima_data_foco: Option<String>,
+    #[serde(default)]
+    pub sequencia_dias: u64,
+    #[serde(default)]
+    pub maior_sequencia_dias: u64,
+}
+
+impl Progresso {
+    pub fn sincronizar_dia_atual(&mut self, hoje: &str) {
+        let Some(ref last) = self.ultima_data_foco else {
+            return;
+        };
+
+        if last == hoje {
+            return;
+        }
+
+        // Virou o dia: zera contadores diários
+        self.minutos_hoje = 0;
+        self.sessoes_hoje = 0;
+
+        // Mantém streak apenas se a última sessão foi exatamente ontem
+        let is_yesterday = chrono::NaiveDate::parse_from_str(hoje, "%Y-%m-%d")
+            .ok()
+            .and_then(|d| d.pred_opt())
+            .zip(chrono::NaiveDate::parse_from_str(last, "%Y-%m-%d").ok())
+            .is_some_and(|(yesterday, last_date)| yesterday == last_date);
+
+        if !is_yesterday {
+            self.sequencia_dias = 0;
+        }
+    }
 }
 
 pub fn default_tarefas() -> Vec<Tarefa> {
@@ -123,14 +172,24 @@ pub fn default_templates() -> Vec<TemplateTarefa> {
 pub struct Config {
     pub tempo_foco_minutos: u64,
     pub tempo_pausa_minutos: u64,
+    #[serde(default = "default_long_break")]
+    pub tempo_pausa_longa_minutos: u64,
+    #[serde(default = "default_cycles_long_break")]
+    pub ciclos_para_pausa_longa: u64,
     #[serde(default = "default_true")]
     pub som_ativo: bool,
     #[serde(default = "default_true")]
     pub auto_iniciar_descanso: bool,
+    #[serde(default = "default_true")]
+    pub minimizar_para_bandeja: bool,
+    #[serde(default)]
+    pub idioma: Option<String>,
     #[serde(default)]
     pub tarefa_ativa_id: Option<u64>,
     pub categorias_ativas: Vec<String>,
     pub sites_personalizados: Vec<String>,
+    #[serde(default)]
+    pub dominios_desativados: Vec<String>,
     pub categorias: HashMap<String, Vec<String>>,
     #[serde(default = "default_tarefas")]
     pub tarefas: Vec<Tarefa>,
@@ -189,14 +248,19 @@ impl Default for Config {
         Self {
             tempo_foco_minutos: 25,
             tempo_pausa_minutos: 5,
+            tempo_pausa_longa_minutos: 15,
+            ciclos_para_pausa_longa: 4,
             som_ativo: true,
             auto_iniciar_descanso: true,
+            minimizar_para_bandeja: true,
+            idioma: None,
             tarefa_ativa_id: Some(2),
             categorias_ativas: vec![
                 "redes_sociais".to_string(),
                 "streaming_e_videos".to_string(),
             ],
             sites_personalizados: vec![],
+            dominios_desativados: vec![],
             categorias,
             tarefas: default_tarefas(),
             templates_tarefas: default_templates(),
@@ -249,6 +313,7 @@ impl Config {
             let mut config: Config = toml::from_str(&content)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             config.garantir_tarefa_ativa_valida();
+            config.progresso.sincronizar_dia_atual(&today_date_str());
             Ok(config)
         } else {
             if let Some(parent) = path.parent() {
@@ -332,14 +397,54 @@ impl Config {
         self.sites_personalizados.retain(|s| s != site);
     }
 
+    #[cfg(test)]
     pub fn atualizar_tempos(&mut self, foco: u64, pausa: u64) {
-        self.tempo_foco_minutos = foco;
-        self.tempo_pausa_minutos = pausa;
+        self.atualizar_tempos_completo(foco, pausa, None);
     }
 
+    pub fn atualizar_tempos_completo(&mut self, foco: u64, pausa: u64, pausa_longa: Option<u64>) {
+        self.tempo_foco_minutos = foco.clamp(1, 180);
+        self.tempo_pausa_minutos = pausa.clamp(1, 60);
+        if let Some(longa) = pausa_longa {
+            self.tempo_pausa_longa_minutos = longa.clamp(5, 60);
+        }
+    }
+
+    #[cfg(test)]
     pub fn atualizar_preferencias(&mut self, som_ativo: bool, auto_iniciar_descanso: bool) {
+        self.atualizar_preferencias_completo(som_ativo, auto_iniciar_descanso, None);
+    }
+
+    pub fn atualizar_preferencias_completo(
+        &mut self,
+        som_ativo: bool,
+        auto_iniciar_descanso: bool,
+        minimizar_para_bandeja: Option<bool>,
+    ) {
         self.som_ativo = som_ativo;
         self.auto_iniciar_descanso = auto_iniciar_descanso;
+        if let Some(min_tray) = minimizar_para_bandeja {
+            self.minimizar_para_bandeja = min_tray;
+        }
+    }
+
+    pub fn atualizar_idioma(&mut self, idioma: String) {
+        let norm = idioma.trim().to_lowercase();
+        if norm == "pt" || norm == "en" {
+            self.idioma = Some(norm);
+        }
+    }
+
+    pub fn alternar_dominio_categoria(&mut self, dominio: &str, ativo: bool) {
+        let clean = dominio.trim().to_lowercase();
+        if clean.is_empty() {
+            return;
+        }
+        if ativo {
+            self.dominios_desativados.retain(|d| d != &clean);
+        } else if !self.dominios_desativados.iter().any(|d| d == &clean) {
+            self.dominios_desativados.push(clean);
+        }
     }
 
     pub fn resetar_progresso(&mut self) {
@@ -403,6 +508,40 @@ impl Config {
 
     pub fn remover_tarefa(&mut self, id: u64) {
         self.tarefas.retain(|t| t.id != id);
+        self.garantir_tarefa_ativa_valida();
+    }
+
+    pub fn editar_tarefa(
+        &mut self,
+        id: u64,
+        texto: String,
+        categoria: String,
+        sessoes_estimadas: u64,
+    ) -> bool {
+        let clean_texto = texto.trim().to_string();
+        if clean_texto.is_empty() {
+            return false;
+        }
+        let clean_cat = if categoria.trim().is_empty() {
+            "Rotina".to_string()
+        } else {
+            categoria.trim().to_string()
+        };
+
+        let Some(tarefa) = self.tarefas.iter_mut().find(|t| t.id == id) else {
+            return false;
+        };
+
+        tarefa.texto = clean_texto;
+        tarefa.categoria = clean_cat;
+        tarefa.sessoes_estimadas = sessoes_estimadas.max(1);
+        tarefa.concluida = tarefa.sessoes_concluidas >= tarefa.sessoes_estimadas;
+        self.garantir_tarefa_ativa_valida();
+        true
+    }
+
+    pub fn limpar_tarefas_concluidas(&mut self) {
+        self.tarefas.retain(|t| !t.concluida);
         self.garantir_tarefa_ativa_valida();
     }
 
@@ -473,13 +612,46 @@ impl Config {
     }
 
     pub fn registrar_sessao_concluida(&mut self, minutos_foco: u64) {
+        self.registrar_sessao_concluida_na_data(minutos_foco, &today_date_str());
+    }
+
+    pub fn registrar_sessao_concluida_na_data(&mut self, minutos_foco: u64, hoje: &str) {
         let bloqueados = self.get_all_blocked_sites().len() as u64;
+        self.progresso.sincronizar_dia_atual(hoje);
+
         self.progresso.total_minutos_foco += minutos_foco;
         self.progresso.sessoes_concluidas += 1;
         if minutos_foco > self.progresso.maior_sessao_minutos {
             self.progresso.maior_sessao_minutos = minutos_foco;
         }
         self.progresso.sereias_silenciadas += bloqueados;
+
+        self.progresso.minutos_hoje += minutos_foco;
+        self.progresso.sessoes_hoje += 1;
+
+        if self.progresso.ultima_data_foco.as_deref() != Some(hoje) {
+            let is_yesterday = self
+                .progresso
+                .ultima_data_foco
+                .as_deref()
+                .and_then(|last| chrono::NaiveDate::parse_from_str(last, "%Y-%m-%d").ok())
+                .zip(
+                    chrono::NaiveDate::parse_from_str(hoje, "%Y-%m-%d")
+                        .ok()
+                        .and_then(|d| d.pred_opt()),
+                )
+                .is_some_and(|(last_date, yesterday)| last_date == yesterday);
+
+            if is_yesterday {
+                self.progresso.sequencia_dias += 1;
+            } else {
+                self.progresso.sequencia_dias = 1;
+            }
+            if self.progresso.sequencia_dias > self.progresso.maior_sequencia_dias {
+                self.progresso.maior_sequencia_dias = self.progresso.sequencia_dias;
+            }
+            self.progresso.ultima_data_foco = Some(hoje.to_string());
+        }
 
         // Avança uma sessão de Pomodoro na tarefa ativa (ou na primeira pendente)
         self.garantir_tarefa_ativa_valida();
@@ -500,11 +672,19 @@ impl Config {
 
     pub fn get_all_blocked_sites(&self) -> Vec<String> {
         let mut blocked_set = std::collections::HashSet::new();
+        let disabled: std::collections::HashSet<String> = self
+            .dominios_desativados
+            .iter()
+            .map(|d| d.trim().to_lowercase())
+            .collect();
 
         for cat_ativa in &self.categorias_ativas {
             if let Some(sites) = self.categorias.get(cat_ativa) {
                 for site in sites {
-                    blocked_set.insert(site.clone());
+                    let norm = site.trim().to_lowercase();
+                    if !disabled.contains(&norm) {
+                        blocked_set.insert(site.clone());
+                    }
                 }
             }
         }
@@ -646,5 +826,89 @@ mod tests {
         assert_eq!(reloaded.tempo_foco_minutos, 55);
 
         let _ = fs::remove_dir_all(test_subdir);
+    }
+
+    #[test]
+    fn test_editar_e_limpar_tarefas() {
+        let mut cfg = Config::default();
+        let target_id = cfg.tarefas[1].id;
+
+        assert!(cfg.editar_tarefa(
+            target_id,
+            "Tarefa Editada".to_string(),
+            "Foco".to_string(),
+            3
+        ));
+        let edited = cfg.tarefas.iter().find(|t| t.id == target_id).unwrap();
+        assert_eq!(edited.texto, "Tarefa Editada");
+        assert_eq!(edited.categoria, "Foco");
+        assert_eq!(edited.sessoes_estimadas, 3);
+        assert!(!cfg.editar_tarefa(target_id, "   ".to_string(), "Foco".to_string(), 2));
+
+        // Tarefa 1 já vem concluída no default; limpar concluídas remove apenas ela
+        let before = cfg.tarefas.len();
+        cfg.limpar_tarefas_concluidas();
+        assert_eq!(cfg.tarefas.len(), before - 1);
+        assert!(cfg.tarefas.iter().all(|t| !t.concluida));
+
+        cfg.limpar_tarefas();
+        assert!(cfg.tarefas.is_empty());
+        assert_eq!(cfg.tarefa_ativa_id, None);
+    }
+
+    #[test]
+    fn test_alternar_dominio_categoria() {
+        let mut cfg = Config::default();
+        assert!(cfg
+            .get_all_blocked_sites()
+            .contains(&"youtube.com".to_string()));
+
+        cfg.alternar_dominio_categoria("youtube.com", false);
+        assert!(!cfg
+            .get_all_blocked_sites()
+            .contains(&"youtube.com".to_string()));
+
+        cfg.alternar_dominio_categoria("youtube.com", true);
+        assert!(cfg
+            .get_all_blocked_sites()
+            .contains(&"youtube.com".to_string()));
+
+        // Sites personalizados continuam bloqueados mesmo se listados em dominios_desativados
+        cfg.adicionar_site_personalizado("reddit.com".to_string());
+        cfg.alternar_dominio_categoria("reddit.com", false);
+        assert!(cfg
+            .get_all_blocked_sites()
+            .contains(&"reddit.com".to_string()));
+    }
+
+    #[test]
+    fn test_progresso_diario_e_streak() {
+        let mut cfg = Config::default();
+
+        // Dia 1: duas sessões no mesmo dia
+        cfg.registrar_sessao_concluida_na_data(25, "2026-12-20");
+        cfg.registrar_sessao_concluida_na_data(30, "2026-12-20");
+        assert_eq!(cfg.progresso.minutos_hoje, 55);
+        assert_eq!(cfg.progresso.sessoes_hoje, 2);
+        assert_eq!(cfg.progresso.sequencia_dias, 1);
+        assert_eq!(cfg.progresso.maior_sequencia_dias, 1);
+
+        // Dia 2 (consecutivo): mantém e incrementa streak, zera contadores diários
+        cfg.registrar_sessao_concluida_na_data(25, "2026-12-21");
+        assert_eq!(cfg.progresso.minutos_hoje, 25);
+        assert_eq!(cfg.progresso.sessoes_hoje, 1);
+        assert_eq!(cfg.progresso.sequencia_dias, 2);
+        assert_eq!(cfg.progresso.maior_sequencia_dias, 2);
+
+        // Gap de 3 dias: sincronização zera streak, novo foco recomeça em 1
+        cfg.progresso.sincronizar_dia_atual("2026-12-24");
+        assert_eq!(cfg.progresso.minutos_hoje, 0);
+        assert_eq!(cfg.progresso.sessoes_hoje, 0);
+        assert_eq!(cfg.progresso.sequencia_dias, 0);
+        assert_eq!(cfg.progresso.maior_sequencia_dias, 2);
+
+        cfg.registrar_sessao_concluida_na_data(45, "2026-12-24");
+        assert_eq!(cfg.progresso.sequencia_dias, 1);
+        assert_eq!(cfg.progresso.maior_sequencia_dias, 2);
     }
 }

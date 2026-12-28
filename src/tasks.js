@@ -1,8 +1,9 @@
 import { invokeTauri } from './ipc.js';
-import { nostakAlert } from './components.js';
+import { nostakAlert, nostakConfirm } from './components.js';
 import { t, getLanguage, translateDefault } from './i18n.js';
 
 let lastRenderedConfig = null;
+let editingTaskId = null;
 
 function escapeHtml(str) {
     const div = document.createElement('div');
@@ -72,8 +73,13 @@ export function renderTarefas(tarefas = [], tarefaAtivaId = null) {
     const listContainer = document.getElementById('tasks-list');
     const emptyState = document.getElementById('tasks-empty');
     const btnClearTasks = document.getElementById('btn-clear-tasks');
+    const btnClearCompleted = document.getElementById('btn-clear-completed');
+    const hasCompleted = Array.isArray(tarefas) && tarefas.some(tItem => tItem.concluida);
     if (btnClearTasks) {
         btnClearTasks.classList.toggle('hidden', !tarefas || tarefas.length === 0);
+    }
+    if (btnClearCompleted) {
+        btnClearCompleted.classList.toggle('hidden', !hasCompleted);
     }
     if (!listContainer) return;
 
@@ -136,6 +142,42 @@ export function renderTarefas(tarefas = [], tarefaAtivaId = null) {
         else if (rawCat === 'foco') displayCat = t('tasks.category_focus');
         else if (rawCat === 'rotina') displayCat = t('tasks.category_routine');
 
+        if (editingTaskId === tarefa.id) {
+            item.className = 'flex flex-col gap-3 p-4 rounded-sm border border-primary/60 bg-surface-container';
+            const catLower = (tarefa.categoria || 'Rotina').toLowerCase();
+            const estVal = Math.max(1, Math.min(6, tarefa.sessoes_estimadas || 1));
+            const sessionOpts = [1, 2, 3, 4, 5, 6].map(n =>
+                `<option value="${n}" ${n === estVal ? 'selected' : ''}>${escapeHtml(n === 1 ? t('tasks.session_option_1') : t('tasks.session_option_n', { count: n }))}</option>`
+            ).join('');
+            item.innerHTML = `
+                <form class="form-edit-task flex flex-col gap-2.5 w-full" data-edit-id="${tarefa.id}">
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input
+                            type="text"
+                            name="texto"
+                            value="${escapeHtml(displayText)}"
+                            class="flex-grow bg-surface-container-low border border-outline-variant rounded-sm px-3 py-1.5 text-sm text-on-surface focus:border-primary"
+                            required
+                        />
+                        <select name="sessoes" class="bg-surface-container-low border border-outline-variant rounded-sm px-2.5 py-1.5 text-xs font-label-md uppercase tracking-wider text-primary sm:w-32">
+                            ${sessionOpts}
+                        </select>
+                        <select name="categoria" class="bg-surface-container-low border border-outline-variant rounded-sm px-2.5 py-1.5 text-xs font-label-md uppercase tracking-wider text-on-surface sm:w-28">
+                            <option value="Rotina" ${catLower === 'rotina' ? 'selected' : ''}>${escapeHtml(t('tasks.category_routine'))}</option>
+                            <option value="Urgente" ${catLower === 'urgente' ? 'selected' : ''}>${escapeHtml(t('tasks.category_urgent'))}</option>
+                            <option value="Foco" ${catLower === 'foco' ? 'selected' : ''}>${escapeHtml(t('tasks.category_focus'))}</option>
+                        </select>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" class="btn-cancel-edit px-3 py-1 rounded-sm border border-outline-variant text-on-surface-variant hover:text-on-surface text-xs uppercase tracking-wider font-label-md">${escapeHtml(t('tasks.btn_cancel'))}</button>
+                        <button type="submit" class="px-4 py-1 rounded-sm bg-primary-container text-on-primary hover:bg-tertiary text-xs uppercase tracking-wider font-label-md font-bold">${escapeHtml(t('tasks.save_edit_btn'))}</button>
+                    </div>
+                </form>
+            `;
+            listContainer.appendChild(item);
+            return;
+        }
+
         item.innerHTML = `
             <input
                 type="checkbox"
@@ -164,10 +206,19 @@ export function renderTarefas(tarefas = [], tarefaAtivaId = null) {
                 ${focusBtnHtml}
                 <button
                     type="button"
+                    data-edit-id="${tarefa.id}"
+                    class="btn-edit-task text-on-surface-variant/60 hover:text-primary hover:bg-primary/10 w-7 h-7 flex items-center justify-center rounded-sm transition-colors shrink-0"
+                    title="${escapeHtml(t('tasks.edit_task_aria'))}"
+                    aria-label="${escapeHtml(t('tasks.edit_task_aria'))}: ${escapeHtml(displayText)}"
+                >
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">edit</span>
+                </button>
+                <button
+                    type="button"
                     data-remove-id="${tarefa.id}"
                     class="btn-remove-task text-on-surface-variant/60 hover:text-error hover:bg-error/10 w-7 h-7 flex items-center justify-center rounded-sm transition-colors shrink-0"
-                    title="${isEn ? 'Remove task' : 'Remover tarefa'}"
-                    aria-label="${isEn ? 'Remove task: ' : 'Remover tarefa: '}${escapeHtml(displayText)}"
+                    title="${escapeHtml(t('tasks.delete_task_aria'))}"
+                    aria-label="${escapeHtml(t('tasks.delete_task_aria'))}: ${escapeHtml(displayText)}"
                 >
                     <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
                 </button>
@@ -304,8 +355,8 @@ export function initTasks(initialConfig = {}) {
             } catch (err) {
                 console.error('[Nostak] Erro ao adicionar tarefa:', err);
                 await nostakAlert({
-                    title: 'Diário do Navegador',
-                    message: 'Não foi possível adicionar a tarefa: ' + err,
+                    title: t('tasks.alert_add_error_title'),
+                    message: t('tasks.alert_add_error_msg') + err,
                     type: 'error'
                 });
             }
@@ -354,7 +405,7 @@ export function initTasks(initialConfig = {}) {
             } catch (err) {
                 console.error('[Nostak] Erro ao salvar template:', err);
                 await nostakAlert({
-                    title: 'Templates de Rota',
+                    title: t('tasks.alert_save_template_title'),
                     message: String(err).replace(/^Error:\s*/, ''),
                     type: 'error'
                 });
@@ -369,6 +420,16 @@ export function initTasks(initialConfig = {}) {
             if (btnApply) {
                 const nome = btnApply.getAttribute('data-apply-template');
                 if (!nome) return;
+                const hasTasks = Array.isArray(lastRenderedConfig?.tarefas) && lastRenderedConfig.tarefas.length > 0;
+                if (hasTasks) {
+                    const confirmed = await nostakConfirm({
+                        title: t('tasks.confirm_load_template_title'),
+                        message: t('tasks.confirm_load_template_msg', { name: translateDefault(nome) }),
+                        confirmText: t('tasks.confirm_load_template_btn'),
+                        cancelText: t('tasks.btn_cancel')
+                    });
+                    if (!confirmed) return;
+                }
                 try {
                     const configAtualizada = await invokeTauri('aplicar_template', {
                         nome,
@@ -376,6 +437,7 @@ export function initTasks(initialConfig = {}) {
                         substituir: true
                     });
                     if (configAtualizada) {
+                        editingTaskId = null;
                         renderTasksState(configAtualizada);
                     }
                 } catch (err) {
@@ -388,6 +450,14 @@ export function initTasks(initialConfig = {}) {
             if (btnRemoveTpl) {
                 const nome = btnRemoveTpl.getAttribute('data-remove-template');
                 if (!nome) return;
+                const confirmed = await nostakConfirm({
+                    title: t('tasks.confirm_delete_template_title'),
+                    message: t('tasks.confirm_delete_template_msg', { name: translateDefault(nome) }),
+                    confirmText: t('tasks.confirm_delete_template_btn'),
+                    cancelText: t('tasks.btn_cancel'),
+                    isDestructive: true
+                });
+                if (!confirmed) return;
                 try {
                     const configAtualizada = await invokeTauri('remover_template', { nome });
                     if (configAtualizada) {
@@ -420,8 +490,54 @@ export function initTasks(initialConfig = {}) {
             }
         });
 
-        // Clicar em Focar, Remover ou no texto da tarefa
+        // Salvar edição inline
+        listContainer.addEventListener('submit', async (e) => {
+            const form = e.target.closest('.form-edit-task');
+            if (!form) return;
+            e.preventDefault();
+            const id = parseInt(form.getAttribute('data-edit-id'), 10);
+            const texto = (form.querySelector('[name="texto"]')?.value || '').trim();
+            const categoria = form.querySelector('[name="categoria"]')?.value || 'Rotina';
+            const sessoesEstimadas = parseInt(form.querySelector('[name="sessoes"]')?.value, 10) || 1;
+            if (!texto) return;
+
+            try {
+                const configAtualizada = await invokeTauri('editar_tarefa', {
+                    id,
+                    texto,
+                    categoria,
+                    sessoesEstimadas
+                });
+                editingTaskId = null;
+                if (configAtualizada) {
+                    renderTasksState(configAtualizada);
+                }
+            } catch (err) {
+                console.error('[Nostak] Erro ao editar tarefa:', err);
+                await nostakAlert({
+                    title: t('tasks.alert_add_error_title'),
+                    message: t('tasks.alert_add_error_msg') + err,
+                    type: 'error'
+                });
+            }
+        });
+
+        // Clicar em Editar, Cancelar edição, Focar, Remover ou no texto da tarefa
         listContainer.addEventListener('click', async (e) => {
+            const btnEdit = e.target.closest('.btn-edit-task');
+            if (btnEdit) {
+                editingTaskId = parseInt(btnEdit.getAttribute('data-edit-id'), 10);
+                if (lastRenderedConfig) renderTasksState(lastRenderedConfig);
+                listContainer.querySelector(`.form-edit-task[data-edit-id="${editingTaskId}"] [name="texto"]`)?.focus();
+                return;
+            }
+
+            if (e.target.closest('.btn-cancel-edit')) {
+                editingTaskId = null;
+                if (lastRenderedConfig) renderTasksState(lastRenderedConfig);
+                return;
+            }
+
             const btnFocus = e.target.closest('.btn-focus-task');
             if (btnFocus) {
                 if (btnFocus.getAttribute('aria-pressed') === 'true') {
@@ -465,12 +581,37 @@ export function initTasks(initialConfig = {}) {
         });
     }
 
+    const btnClearCompleted = document.getElementById('btn-clear-completed');
+    if (btnClearCompleted) {
+        btnClearCompleted.addEventListener('click', async () => {
+            try {
+                const configAtualizada = await invokeTauri('limpar_tarefas_concluidas');
+                if (configAtualizada) {
+                    editingTaskId = null;
+                    renderTasksState(configAtualizada);
+                }
+            } catch (err) {
+                console.error('[Nostak] Erro ao limpar tarefas concluídas:', err);
+            }
+        });
+    }
+
     const btnClearTasks = document.getElementById('btn-clear-tasks');
     if (btnClearTasks) {
         btnClearTasks.addEventListener('click', async () => {
+            const confirmed = await nostakConfirm({
+                title: t('tasks.confirm_clear_all_title'),
+                message: t('tasks.confirm_clear_all_msg'),
+                confirmText: t('tasks.confirm_clear_all_btn'),
+                cancelText: t('tasks.btn_cancel'),
+                isDestructive: true
+            });
+            if (!confirmed) return;
+
             try {
                 const configAtualizada = await invokeTauri('limpar_tarefas');
                 if (configAtualizada) {
+                    editingTaskId = null;
                     renderTasksState(configAtualizada);
                 }
             } catch (err) {

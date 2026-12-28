@@ -1,27 +1,25 @@
 import { invokeTauri, playNauticalBell } from './ipc.js';
 import { initTasks, renderTasksState } from './tasks.js';
 import { renderDashboardProgress } from './progress.js';
-import { openModalDialog, closeModalDialog, bindModalKeyboardTrap, nostakAlert } from './components.js';
+import { openModalDialog, closeModalDialog, bindModalKeyboardTrap, nostakAlert, nostakConfirm } from './components.js';
 import { t } from './i18n.js';
 
-const TIMER_STORAGE_KEY = 'nostak_active_timer';
-const DEFAULT_TITLE = 'Nostak - Navegando pelo Foco Profundo';
-
-let timerInterval = null;
+let pollInterval = null;
 let focusMinutes = 25;
 let breakMinutes = 5;
+let longBreakMinutes = 15;
 let somAtivo = true;
-let autoIniciarDescanso = true;
-let currentPhase = 'idle'; // 'idle' | 'focus' | 'break' | 'paused'
+let currentPhase = 'idle'; // 'idle' | 'focus' | 'break' | 'long_break' | 'paused' | 'failed'
 let secondsRemaining = focusMinutes * 60;
-let targetEndTimestamp = null;
+let cyclesCompletedInRound = 0;
+let cyclesForLongBreak = 4;
+let lastEventSeq = null;
 
 function announceStatus(message, priority = 'polite') {
     const el = document.getElementById('a11y-announcer');
     if (el) {
         el.setAttribute('aria-live', priority);
         el.textContent = '';
-        // Breve timeout para disparar evento de acessibilidade do leitor de tela
         setTimeout(() => {
             el.textContent = message;
         }, 50);
@@ -37,26 +35,10 @@ function focusElementSafe(elementId) {
     });
 }
 
-function saveTimerSessionState() {
-    if (currentPhase === 'idle') {
-        sessionStorage.removeItem(TIMER_STORAGE_KEY);
-        return;
-    }
-    sessionStorage.setItem(
-        TIMER_STORAGE_KEY,
-        JSON.stringify({
-            currentPhase,
-            secondsRemaining,
-            targetEndTimestamp,
-            focusMinutes,
-            breakMinutes
-        })
-    );
-}
-
 function formatTime(seconds) {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
+    const safe = Math.max(0, Math.floor(seconds || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 }
 
@@ -64,13 +46,23 @@ function updateDocumentTitle() {
     const timeStr = formatTime(secondsRemaining);
     if (currentPhase === 'focus') {
         document.title = t('meta.title_focus', { time: timeStr });
-    } else if (currentPhase === 'break') {
+    } else if (currentPhase === 'break' || currentPhase === 'long_break') {
         document.title = t('meta.title_break', { time: timeStr });
     } else if (currentPhase === 'paused') {
         document.title = t('meta.title_paused');
     } else {
         document.title = t('meta.title_default');
     }
+}
+
+function updateCycleBadgeUI() {
+    const cycleBadge = document.getElementById('cycle-badge');
+    if (!cycleBadge) return;
+    const total = Math.max(1, cyclesForLongBreak || 4);
+    const current = (currentPhase === 'focus' || currentPhase === 'paused' || currentPhase === 'idle')
+        ? Math.min(total, (cyclesCompletedInRound || 0) + 1)
+        : Math.min(total, Math.max(1, cyclesCompletedInRound || 1));
+    cycleBadge.textContent = t('timer.cycle_badge', { current, total });
 }
 
 function updateTimerUI() {
@@ -80,9 +72,11 @@ function updateTimerUI() {
     const pausedDisplay = document.getElementById('timer-display-paused');
 
     if (activeDisplay) activeDisplay.textContent = timeStr;
-    if (idleDisplay && currentPhase === 'idle') idleDisplay.textContent = formatTime(focusMinutes * 60);
+    if (idleDisplay && (currentPhase === 'idle' || currentPhase === 'failed')) {
+        idleDisplay.textContent = formatTime(focusMinutes * 60);
+    }
     if (pausedDisplay) {
-        if (currentPhase === 'break') {
+        if (currentPhase === 'break' || currentPhase === 'long_break') {
             pausedDisplay.textContent = timeStr;
             pausedDisplay.classList.remove('opacity-60');
         } else {
@@ -90,12 +84,13 @@ function updateTimerUI() {
             pausedDisplay.classList.add('opacity-60');
         }
     }
+    updateCycleBadgeUI();
     updateDocumentTitle();
 }
 
 function updatePresetButtonsUI() {
     document.querySelectorAll('.btn-preset').forEach(btn => {
-        const foco = parseInt(btn.getAttribute('data-foco'));
+        const foco = parseInt(btn.getAttribute('data-foco'), 10);
         const isSelected = foco === focusMinutes;
         btn.classList.toggle('border-primary', isSelected);
         btn.classList.toggle('bg-primary/10', isSelected);
@@ -105,25 +100,6 @@ function updatePresetButtonsUI() {
         btn.classList.toggle('border-outline-variant', !isSelected);
         btn.classList.toggle('text-on-surface-variant', !isSelected);
     });
-}
-
-async function setTimerPreset(focoMin, pausaMin) {
-    if (currentPhase === 'focus') return;
-
-    focusMinutes = focoMin;
-    breakMinutes = pausaMin;
-    secondsRemaining = focusMinutes * 60;
-    updateTimerUI();
-    updatePresetButtonsUI();
-
-    try {
-        await invokeTauri('atualizar_tempos', {
-            tempoFocoMinutos: focoMin,
-            tempoPausaMinutos: pausaMin
-        });
-    } catch (e) {
-        console.error("[Nostak] Erro ao salvar tempos:", e);
-    }
 }
 
 function applyPhaseVisualState(phase) {
@@ -150,6 +126,16 @@ function applyPhaseVisualState(phase) {
         }
         if (title) title.textContent = t('timer.break_title');
         if (resumeBtn) resumeBtn.textContent = t('timer.btn_end_break');
+    } else if (phase === 'long_break') {
+        if (container) {
+            container.className = 'state-paused bg-surface-container-low border border-outline-variant rounded flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[500px] transition-all duration-500';
+        }
+        if (badge) {
+            badge.textContent = t('timer.status_long_break');
+            badge.className = 'font-label-md text-label-md text-tertiary uppercase tracking-widest px-2.5 py-1 border border-tertiary/40 bg-tertiary/10 rounded-sm';
+        }
+        if (title) title.textContent = t('timer.long_break_title');
+        if (resumeBtn) resumeBtn.textContent = t('timer.btn_end_break');
     } else if (phase === 'paused') {
         if (container) {
             container.className = 'state-paused bg-surface-container-low border border-outline-variant rounded flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[500px] transition-all duration-500';
@@ -160,6 +146,14 @@ function applyPhaseVisualState(phase) {
         }
         if (title) title.textContent = t('timer.paused_title');
         if (resumeBtn) resumeBtn.textContent = t('timer.btn_resume');
+    } else if (phase === 'failed') {
+        if (container) {
+            container.className = 'state-failed bg-surface-container-low border border-outline-variant rounded flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[500px] transition-all duration-500';
+        }
+        if (badge) {
+            badge.textContent = t('timer.interrupted_title');
+            badge.className = 'font-label-md text-label-md text-error uppercase tracking-widest px-2.5 py-1 border border-error/50 bg-error-container/20 rounded-sm';
+        }
     } else {
         if (container) {
             container.className = 'state-idle bg-surface-container-low border border-outline-variant rounded flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[500px] transition-all duration-500';
@@ -171,61 +165,105 @@ function applyPhaseVisualState(phase) {
     }
 }
 
-function startCountdownLoop() {
-    if (timerInterval) clearInterval(timerInterval);
-    timerInterval = setInterval(() => {
-        if (targetEndTimestamp) {
-            const diff = Math.max(0, Math.round((targetEndTimestamp - Date.now()) / 1000));
-            secondsRemaining = diff;
-        } else if (secondsRemaining > 0) {
-            secondsRemaining--;
-        }
-
-        if (secondsRemaining > 0) {
-            updateTimerUI();
-            // Salva na storage apenas a cada 15 segundos para aliviar I/O síncrono da thread principal
-            if (secondsRemaining % 15 === 0) {
-                saveTimerSessionState();
-            }
-        } else {
-            clearInterval(timerInterval);
-            timerInterval = null;
-            targetEndTimestamp = null;
-            saveTimerSessionState();
-            if (currentPhase === 'focus') {
-                if (somAtivo) playNauticalBell('focus-end');
-                completeFocusPhase();
-            } else if (currentPhase === 'break') {
-                if (somAtivo) playNauticalBell('break-end');
-                finishBreakSession();
-            }
-        }
-    }, 1000);
-}
-
-async function completeFocusPhase() {
-    // Desbloqueia os sites e registra a sessão de foco concluída
+async function refreshConfigState() {
     try {
-        await invokeTauri('ancorar_porto_seguro');
-        const configAtualizada = await invokeTauri('registrar_sessao_concluida', {
-            minutosFoco: focusMinutes
-        });
-        if (configAtualizada) {
-            if (configAtualizada.progresso) {
-                renderDashboardProgress(configAtualizada.progresso);
-            }
-            renderTasksState(configAtualizada);
+        const config = await invokeTauri('obter_configuracoes');
+        if (config) {
+            applyConfigToTimer(config, true);
+            renderTasksState(config);
         }
     } catch (e) {
-        console.error("[Nostak] Erro ao finalizar foco e registrar sessão:", e);
+        console.error('[Nostak] Erro ao recarregar configurações:', e);
+    }
+}
+
+function handleTimerSnapshot(snapshot, isInitial = false) {
+    if (!snapshot) return;
+
+    const prevEventSeq = lastEventSeq;
+    lastEventSeq = snapshot.event_seq ?? 0;
+
+    focusMinutes = snapshot.focus_minutes || focusMinutes;
+    breakMinutes = snapshot.break_minutes || breakMinutes;
+    longBreakMinutes = snapshot.long_break_minutes || longBreakMinutes;
+    cyclesCompletedInRound = snapshot.cycles_completed_in_round ?? 0;
+    cyclesForLongBreak = snapshot.cycles_for_long_break || 4;
+    secondsRemaining = snapshot.seconds_remaining ?? 0;
+
+    // Preserva estado visual 'failed' até o usuário clicar em "Preparar Nova Rota"
+    if (!(currentPhase === 'failed' && snapshot.phase === 'idle' && !isInitial)) {
+        currentPhase = snapshot.phase || 'idle';
+        applyPhaseVisualState(currentPhase);
     }
 
-    if (autoIniciarDescanso) {
-        announceStatus(t('timer.a11y_focus_end_break', { mins: breakMinutes }));
-        startBreakSession();
-    } else {
-        announceStatus(t('timer.a11y_focus_end'));
-        finishBreakSession();
+    updatePresetButtonsUI();
+    updateTimerUI();
+
+    if (!isInitial && prevEventSeq !== null && snapshot.event_seq > prevEventSeq) {
+        if (snapshot.last_event === 'focus_completed') {
+            if (somAtivo) playNauticalBell('focus-end');
+            refreshConfigState();
+            if (snapshot.phase === 'break') {
+                announceStatus(t('timer.a11y_focus_end_break', { mins: breakMinutes }));
+            } else if (snapshot.phase === 'long_break') {
+                announceStatus(t('timer.a11y_focus_end_break', { mins: longBreakMinutes }));
+            } else {
+                announceStatus(t('timer.a11y_focus_end'));
+                const badge = document.getElementById('status-badge');
+                if (badge) badge.textContent = t('timer.status_completed');
+            }
+        } else if (snapshot.last_event === 'break_completed') {
+            if (somAtivo) playNauticalBell('break-end');
+            announceStatus(t('timer.a11y_break_end'));
+            const badge = document.getElementById('status-badge');
+            if (badge) badge.textContent = t('timer.status_completed');
+        }
+    }
+
+    ensurePollingState();
+}
+
+function ensurePollingState() {
+    const needsPoll = currentPhase === 'focus' || currentPhase === 'break' || currentPhase === 'long_break';
+    if (needsPoll && !pollInterval) {
+        pollInterval = setInterval(syncTimerFromBackend, 1000);
+    } else if (!needsPoll && pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+    }
+}
+
+async function syncTimerFromBackend() {
+    try {
+        const snap = await invokeTauri('obter_estado_timer');
+        handleTimerSnapshot(snap, false);
+    } catch (e) {
+        console.debug('[Nostak] Falha ao sincronizar timer:', e);
+    }
+}
+
+async function setTimerPreset(focoMin, pausaMin, pausaLongaMin = null) {
+    if (currentPhase === 'focus') return;
+
+    focusMinutes = focoMin;
+    breakMinutes = pausaMin;
+    if (pausaLongaMin !== null) longBreakMinutes = pausaLongaMin;
+    secondsRemaining = focusMinutes * 60;
+    updateTimerUI();
+    updatePresetButtonsUI();
+
+    try {
+        const payload = {
+            tempoFocoMinutos: focoMin,
+            tempoPausaMinutos: pausaMin
+        };
+        if (pausaLongaMin !== null) {
+            payload.tempoPausaLongaMinutos = pausaLongaMin;
+        }
+        await invokeTauri('atualizar_tempos', payload);
+        await syncTimerFromBackend();
+    } catch (e) {
+        console.error('[Nostak] Erro ao salvar tempos:', e);
     }
 }
 
@@ -233,24 +271,14 @@ async function startVoyage() {
     const badge = document.getElementById('status-badge');
 
     try {
-        const resposta = await invokeTauri('zarpar_jornada', { sites: [] });
-        console.log("[Nostak]", resposta);
-
-        if (currentPhase === 'idle' || currentPhase === 'break') {
-            secondsRemaining = focusMinutes * 60;
-        }
+        const cmd = (currentPhase === 'break' || currentPhase === 'long_break') ? 'pular_descanso' : 'iniciar_timer';
+        const snap = await invokeTauri(cmd, cmd === 'iniciar_timer' ? { sites: [] } : {});
         currentPhase = 'focus';
-        targetEndTimestamp = Date.now() + secondsRemaining * 1000;
-
-        applyPhaseVisualState('focus');
-        updateTimerUI();
-        saveTimerSessionState();
-        startCountdownLoop();
+        handleTimerSnapshot(snap, false);
         announceStatus(t('timer.a11y_start', { mins: focusMinutes }));
         focusElementSafe('btn-pause-voyage');
-
     } catch (erro) {
-        console.error("[Nostak Error]", erro);
+        console.error('[Nostak Error]', erro);
         await nostakAlert({
             title: t('timer.alert_start_error_title'),
             message: t('timer.alert_start_error_msg') + erro,
@@ -264,151 +292,65 @@ async function startVoyage() {
     }
 }
 
-function startBreakSession() {
-    currentPhase = 'break';
-    secondsRemaining = breakMinutes * 60;
-    targetEndTimestamp = Date.now() + secondsRemaining * 1000;
-
-    applyPhaseVisualState('break');
-    updateTimerUI();
-    saveTimerSessionState();
-    startCountdownLoop();
-}
-
-function finishBreakSession() {
-    const badge = document.getElementById('status-badge');
-    announceStatus(t('timer.a11y_break_end'));
-    resetVoyage().then(() => {
-        if (badge) {
-            badge.textContent = t('timer.status_completed');
-        }
-    });
-}
-
 async function pauseVoyage() {
     try {
-        await invokeTauri('ancorar_porto_seguro');
-
-        if (timerInterval) {
-            clearInterval(timerInterval);
-            timerInterval = null;
-        }
-        targetEndTimestamp = null;
-        currentPhase = 'paused';
-
-        applyPhaseVisualState('paused');
-        updateTimerUI();
-        saveTimerSessionState();
+        const snap = await invokeTauri('pausar_timer');
+        handleTimerSnapshot(snap, false);
         announceStatus(t('timer.a11y_pause'));
         focusElementSafe('btn-resume-voyage');
     } catch (erro) {
-        console.error("[Nostak Error]", erro);
+        console.error('[Nostak Error]', erro);
     }
 }
 
 async function failVoyage() {
-    const container = document.getElementById('timer-container');
-    const badge = document.getElementById('status-badge');
+    const confirmed = await nostakConfirm({
+        title: t('timer.confirm_interrupt_title'),
+        message: t('timer.confirm_interrupt_msg'),
+        confirmText: t('timer.confirm_interrupt_btn'),
+        cancelText: t('timer.confirm_interrupt_cancel'),
+        isDestructive: true
+    });
+    if (!confirmed) return;
 
     try {
-        await invokeTauri('ancorar_porto_seguro');
-        const configAtualizada = await invokeTauri('registrar_sessao_interrompida');
-        if (configAtualizada && configAtualizada.progresso) {
-            renderDashboardProgress(configAtualizada.progresso);
-        }
-
-        if (timerInterval) {
-            clearInterval(timerInterval);
-            timerInterval = null;
-        }
-        targetEndTimestamp = null;
-        currentPhase = 'idle';
-        saveTimerSessionState();
-
-        if (container) {
-            container.className = 'state-failed bg-surface-container-low border border-outline-variant rounded flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[500px] transition-all duration-500';
-        }
-
-        if (badge) {
-            badge.textContent = t('timer.interrupted_title');
-            badge.className = 'font-label-md text-label-md text-error uppercase tracking-widest px-2.5 py-1 border border-error/50 bg-error-container/20 rounded-sm';
-        }
+        const snap = await invokeTauri('interromper_timer');
+        currentPhase = 'failed';
+        applyPhaseVisualState('failed');
+        handleTimerSnapshot(snap, false);
+        await refreshConfigState();
         if (somAtivo) {
             playNauticalBell('voyage-failed');
         }
-        updateDocumentTitle();
         announceStatus(t('timer.a11y_interrupted'), 'assertive');
         focusElementSafe('btn-restart-voyage');
     } catch (erro) {
-        console.error("[Nostak Error]", erro);
+        console.error('[Nostak Error]', erro);
     }
 }
 
 async function resetVoyage() {
     try {
-        await invokeTauri('ancorar_porto_seguro');
-
-        if (timerInterval) {
-            clearInterval(timerInterval);
-            timerInterval = null;
-        }
-        targetEndTimestamp = null;
+        const snap = await invokeTauri('resetar_timer');
         currentPhase = 'idle';
-        secondsRemaining = focusMinutes * 60;
-        saveTimerSessionState();
-
         applyPhaseVisualState('idle');
-        updateTimerUI();
-        announceStatus('Temporizador pronto. Escolha uma tarefa e inicie seu foco quando desejar.');
+        handleTimerSnapshot(snap, false);
+        announceStatus(t('timer.a11y_ready'));
         focusElementSafe('btn-start-voyage');
     } catch (erro) {
-        console.error("[Nostak Error]", erro);
+        console.error('[Nostak Error]', erro);
     }
-}
-
-function tryRestoreActiveTimerSession() {
-    const raw = sessionStorage.getItem(TIMER_STORAGE_KEY);
-    if (!raw) return false;
-
-    try {
-        const saved = JSON.parse(raw);
-        if (!saved || !saved.currentPhase || saved.currentPhase === 'idle') return false;
-
-        focusMinutes = saved.focusMinutes || focusMinutes;
-        breakMinutes = saved.breakMinutes || breakMinutes;
-        currentPhase = saved.currentPhase;
-
-        if ((currentPhase === 'focus' || currentPhase === 'break') && saved.targetEndTimestamp) {
-            targetEndTimestamp = saved.targetEndTimestamp;
-            secondsRemaining = Math.max(0, Math.round((targetEndTimestamp - Date.now()) / 1000));
-            applyPhaseVisualState(currentPhase);
-            updatePresetButtonsUI();
-            updateTimerUI();
-            startCountdownLoop();
-            return true;
-        }
-
-        if (currentPhase === 'paused') {
-            secondsRemaining = saved.secondsRemaining || focusMinutes * 60;
-            applyPhaseVisualState('paused');
-            updatePresetButtonsUI();
-            updateTimerUI();
-            return true;
-        }
-    } catch (e) {
-        console.warn('[Nostak] Falha ao restaurar sessão do timer:', e);
-    }
-    return false;
 }
 
 function applyConfigToTimer(config, preserveActiveTimer = true) {
     if (!config) return;
     somAtivo = config.som_ativo !== false;
-    autoIniciarDescanso = config.auto_iniciar_descanso !== false;
 
     if ((!preserveActiveTimer || currentPhase === 'idle') && config.tempo_foco_minutos) {
         focusMinutes = config.tempo_foco_minutos;
         breakMinutes = config.tempo_pausa_minutos || 5;
+        longBreakMinutes = config.tempo_pausa_longa_minutos || 15;
+        cyclesForLongBreak = config.ciclos_para_pausa_longa || 4;
         secondsRemaining = focusMinutes * 60;
         updateTimerUI();
         updatePresetButtonsUI();
@@ -419,35 +361,45 @@ function applyConfigToTimer(config, preserveActiveTimer = true) {
 }
 
 async function initAppConfig() {
-    const restored = tryRestoreActiveTimerSession();
     try {
-        const config = await invokeTauri('obter_configuracoes');
+        const [config, snap] = await Promise.all([
+            invokeTauri('obter_configuracoes'),
+            invokeTauri('obter_estado_timer')
+        ]);
+
         if (config) {
-            applyConfigToTimer(config, restored);
+            applyConfigToTimer(config, true);
             initTasks(config);
         } else {
             initTasks({});
             renderDashboardProgress({});
         }
+        if (snap) {
+            handleTimerSnapshot(snap, true);
+        }
     } catch (e) {
-        console.error("[Nostak] Erro ao carregar configurações:", e);
+        console.error('[Nostak] Erro ao carregar configurações:', e);
         initTasks({});
         renderDashboardProgress({});
     }
 }
 
-// Escuta atualizações vindas do Modal Global de Configurações
+function isModalOpen() {
+    return Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        el => !el.classList.contains('hidden')
+    );
+}
+
 window.addEventListener('nostak:config-updated', (e) => {
     if (e.detail) {
         applyConfigToTimer(e.detail, true);
+        syncTimerFromBackend();
     }
 });
 
-// Inicializa quando a página carregar
 document.addEventListener('DOMContentLoaded', () => {
     initAppConfig();
 
-    // Controles principais da viagem / temporizador
     document.getElementById('btn-start-voyage')?.addEventListener('click', startVoyage);
     document.getElementById('btn-pause-voyage')?.addEventListener('click', pauseVoyage);
     document.getElementById('btn-fail-voyage')?.addEventListener('click', failVoyage);
@@ -457,13 +409,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.querySelectorAll('.btn-preset').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            const foco = parseInt(e.currentTarget.getAttribute('data-foco'));
-            const pausa = parseInt(e.currentTarget.getAttribute('data-pausa'));
+            const foco = parseInt(e.currentTarget.getAttribute('data-foco'), 10);
+            const pausa = parseInt(e.currentTarget.getAttribute('data-pausa'), 10);
             setTimerPreset(foco, pausa);
         });
     });
 
-    // Elementos do Modal de Personalização
+    // Atalho rápido Espaço para Zarpar / Pausar / Retomar
+    document.addEventListener('keydown', (e) => {
+        if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (isModalOpen()) return;
+        const tag = (e.target?.tagName || '').toLowerCase();
+        if (['input', 'textarea', 'select', 'button', 'a'].includes(tag) || e.target?.isContentEditable) return;
+
+        e.preventDefault();
+        if (currentPhase === 'focus') {
+            pauseVoyage();
+        } else if (currentPhase === 'idle' || currentPhase === 'paused' || currentPhase === 'break' || currentPhase === 'long_break') {
+            startVoyage();
+        } else if (currentPhase === 'failed') {
+            resetVoyage();
+        }
+    });
+
+    // Ao voltar para a aba/janela, sincroniza imediatamente com o backend
+    window.addEventListener('focus', () => syncTimerFromBackend());
+
     const modal = document.getElementById('modal-custom-timer');
     const btnOpenModal = document.getElementById('btn-open-custom-timer');
     const btnCloseModal = document.getElementById('btn-close-custom-timer');
@@ -502,25 +473,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnFocusMinus && inputFocus) {
         btnFocusMinus.addEventListener('click', () => {
-            const cur = parseInt(inputFocus.value) || 25;
+            const cur = parseInt(inputFocus.value, 10) || 25;
             inputFocus.value = Math.max(1, cur - 5);
         });
     }
     if (btnFocusPlus && inputFocus) {
         btnFocusPlus.addEventListener('click', () => {
-            const cur = parseInt(inputFocus.value) || 25;
+            const cur = parseInt(inputFocus.value, 10) || 25;
             inputFocus.value = Math.min(180, cur + 5);
         });
     }
     if (btnBreakMinus && inputBreak) {
         btnBreakMinus.addEventListener('click', () => {
-            const cur = parseInt(inputBreak.value) || 5;
+            const cur = parseInt(inputBreak.value, 10) || 5;
             inputBreak.value = Math.max(1, cur - 1);
         });
     }
     if (btnBreakPlus && inputBreak) {
         btnBreakPlus.addEventListener('click', () => {
-            const cur = parseInt(inputBreak.value) || 5;
+            const cur = parseInt(inputBreak.value, 10) || 5;
             inputBreak.value = Math.min(60, cur + 1);
         });
     }
@@ -528,8 +499,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (formCustomTimer) {
         formCustomTimer.addEventListener('submit', (e) => {
             e.preventDefault();
-            const f = parseInt(inputFocus?.value) || 25;
-            const p = parseInt(inputBreak?.value) || 5;
+            const f = parseInt(inputFocus?.value, 10) || 25;
+            const p = parseInt(inputBreak?.value, 10) || 5;
             setTimerPreset(Math.min(180, Math.max(1, f)), Math.min(60, Math.max(1, p)));
             closeCustomModal();
         });
@@ -542,7 +513,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-// Torna as funções disponíveis globalmente para handlers inline
 window.invokeTauri = invokeTauri;
 window.startVoyage = startVoyage;
 window.pauseVoyage = pauseVoyage;

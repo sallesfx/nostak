@@ -3,7 +3,7 @@
  * Utiliza o padrão W3C Custom Elements para máxima reutilização e compatibilidade nativa.
  */
 
-import { invokeTauri, playNauticalBell } from './ipc.js';
+import { invokeTauri, isTauriRuntime, playNauticalBell } from './ipc.js';
 import { t, getLanguage, toggleLanguage, applyTranslations } from './i18n.js';
 
 // Helper para descobrir a rota atual
@@ -276,8 +276,10 @@ export async function openSettingsModal() {
         if (config) {
             const soundInput = document.getElementById('settings-toggle-sound');
             const autoBreakInput = document.getElementById('settings-toggle-autobreak');
+            const trayInput = document.getElementById('settings-toggle-tray');
             const focusInput = document.getElementById('settings-input-focus');
             const breakInput = document.getElementById('settings-input-break');
+            const longBreakInput = document.getElementById('settings-input-long-break');
 
             if (soundInput) {
                 soundInput.checked = config.som_ativo !== false;
@@ -287,8 +289,21 @@ export async function openSettingsModal() {
                 autoBreakInput.checked = config.auto_iniciar_descanso !== false;
                 autoBreakInput.setAttribute('aria-checked', String(autoBreakInput.checked));
             }
+            if (trayInput) {
+                trayInput.checked = config.minimizar_para_bandeja !== false;
+                trayInput.setAttribute('aria-checked', String(trayInput.checked));
+            }
             if (focusInput) focusInput.value = config.tempo_foco_minutos || 25;
             if (breakInput) breakInput.value = config.tempo_pausa_minutos || 5;
+            if (longBreakInput) longBreakInput.value = config.tempo_pausa_longa_minutos || 15;
+        }
+
+        const versionEl = document.getElementById('settings-app-version');
+        if (versionEl) {
+            const ver = await invokeTauri('obter_versao_app');
+            if (ver) {
+                versionEl.textContent = t('updater.current_version', { version: ver });
+            }
         }
     } catch (e) {
         console.error('[Nostak] Erro ao carregar configurações para o modal:', e);
@@ -296,6 +311,8 @@ export async function openSettingsModal() {
 
     const feedbackEl = document.getElementById('settings-status-feedback');
     if (feedbackEl) feedbackEl.classList.add('hidden');
+    const updateFeedback = document.getElementById('settings-update-feedback');
+    if (updateFeedback) updateFeedback.classList.add('hidden');
 
     openModalDialog(modal, '#settings-input-focus');
 }
@@ -388,21 +405,51 @@ function ensureSettingsModalMounted() {
                             </div>
                         </label>
                     </div>
+
+                    <div class="flex items-center justify-between p-3.5 bg-surface-container-low border border-outline-variant rounded-sm">
+                        <div class="pr-4">
+                            <div id="settings-title-tray" data-i18n="settings.tray_title" class="font-body-md text-sm text-on-surface">Minimizar para a Bandeja ao Fechar</div>
+                            <p data-i18n="settings.tray_desc" class="font-label-sm text-xs text-on-surface-variant opacity-75 mt-0.5">Mantém o cronômetro e o bloqueio ativos em segundo plano quando você fecha a janela.</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input id="settings-toggle-tray" aria-labelledby="settings-title-tray" role="switch" aria-checked="true" class="sr-only toggle-input" type="checkbox" checked>
+                            <div class="w-12 h-6 bg-surface-container-highest border border-outline-variant rounded-sm toggle-track relative">
+                                <div class="absolute left-1 top-1 w-4 h-4 bg-on-surface-variant rounded-sm toggle-thumb"></div>
+                            </div>
+                        </label>
+                    </div>
                 </div>
 
                 <!-- Tempos Padrão -->
                 <div class="space-y-3">
                     <h4 data-i18n="settings.section_times" class="font-label-sm text-label-sm uppercase tracking-wider text-secondary">Calibração Padrão (Minutos)</h4>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-3 gap-3">
                         <div class="p-3 bg-surface-container-low border border-outline-variant rounded-sm">
                             <label for="settings-input-focus" data-i18n="settings.focus_time" class="block text-xs uppercase font-label-sm text-on-surface-variant mb-1.5 cursor-pointer">Foco em Alto Mar</label>
-                            <input type="number" id="settings-input-focus" min="1" max="180" value="25" class="w-full bg-surface-container border border-outline-variant rounded-sm px-3 py-1.5 text-center text-primary font-display-md text-lg font-bold focus:border-primary tabular-nums">
+                            <input type="number" id="settings-input-focus" min="1" max="180" value="25" class="w-full bg-surface-container border border-outline-variant rounded-sm px-2 py-1.5 text-center text-primary font-display-md text-lg font-bold focus:border-primary tabular-nums">
                         </div>
                         <div class="p-3 bg-surface-container-low border border-outline-variant rounded-sm">
                             <label for="settings-input-break" data-i18n="settings.break_time" class="block text-xs uppercase font-label-sm text-on-surface-variant mb-1.5 cursor-pointer">Pausa em Porto</label>
-                            <input type="number" id="settings-input-break" min="1" max="60" value="5" class="w-full bg-surface-container border border-outline-variant rounded-sm px-3 py-1.5 text-center text-secondary font-display-md text-lg font-bold focus:border-secondary tabular-nums">
+                            <input type="number" id="settings-input-break" min="1" max="60" value="5" class="w-full bg-surface-container border border-outline-variant rounded-sm px-2 py-1.5 text-center text-secondary font-display-md text-lg font-bold focus:border-secondary tabular-nums">
+                        </div>
+                        <div class="p-3 bg-surface-container-low border border-outline-variant rounded-sm">
+                            <label for="settings-input-long-break" data-i18n="settings.long_break_time" class="block text-xs uppercase font-label-sm text-on-surface-variant mb-1.5 cursor-pointer">Pausa Longa</label>
+                            <input type="number" id="settings-input-long-break" min="5" max="60" value="15" class="w-full bg-surface-container border border-outline-variant rounded-sm px-2 py-1.5 text-center text-tertiary font-display-md text-lg font-bold focus:border-tertiary tabular-nums">
                         </div>
                     </div>
+                </div>
+
+                <!-- Versão & Atualizações -->
+                <div class="space-y-3">
+                    <h4 data-i18n="updater.section_title" class="font-label-sm text-label-sm uppercase tracking-wider text-secondary">Versão & Atualizações</h4>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-surface-container-low border border-outline-variant rounded-sm">
+                        <span id="settings-app-version" class="font-label-sm text-xs text-on-surface-variant">v0.2.0</span>
+                        <button type="button" id="btn-check-updates" class="px-3.5 py-2 rounded-sm border border-secondary/40 text-secondary hover:bg-secondary-container/30 text-xs font-label-sm uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">system_update_alt</span>
+                            <span data-i18n="updater.btn_check">Verificar Atualizações</span>
+                        </button>
+                    </div>
+                    <div id="settings-update-feedback" class="hidden text-xs font-label-md px-3 py-2 rounded-sm border border-outline-variant bg-surface-container-low text-on-surface-variant"></div>
                 </div>
 
                 <!-- Manutenção & Segurança -->
@@ -451,8 +498,9 @@ function ensureSettingsModalMounted() {
     document.getElementById('btn-cancel-global-settings')?.addEventListener('click', closeModal);
 
     document.getElementById('btn-toggle-language')?.addEventListener('click', () => {
-        toggleLanguage();
+        const nextLang = toggleLanguage();
         updateLanguageButtonLabel();
+        invokeTauri('atualizar_idioma', { idioma: nextLang }).catch(() => {});
     });
 
     document.getElementById('btn-test-bell')?.addEventListener('click', () => {
@@ -465,6 +513,35 @@ function ensureSettingsModalMounted() {
 
     document.getElementById('settings-toggle-autobreak')?.addEventListener('change', (e) => {
         e.target.setAttribute('aria-checked', String(e.target.checked));
+    });
+
+    document.getElementById('settings-toggle-tray')?.addEventListener('change', (e) => {
+        e.target.setAttribute('aria-checked', String(e.target.checked));
+    });
+
+    document.getElementById('btn-check-updates')?.addEventListener('click', async () => {
+        const feedback = document.getElementById('settings-update-feedback');
+        const btn = document.getElementById('btn-check-updates');
+        if (!feedback || !btn) return;
+        btn.disabled = true;
+        feedback.textContent = t('updater.checking');
+        feedback.className = 'text-xs font-label-md px-3 py-2 rounded-sm border border-outline-variant bg-surface-container-low text-on-surface-variant';
+        try {
+            const update = await invokeTauri('verificar_atualizacao');
+            if (update && update.version) {
+                feedback.textContent = t('updater.available', { version: update.version });
+                feedback.className = 'text-xs font-label-md px-3 py-2 rounded-sm border border-primary/50 bg-primary/10 text-primary';
+                showUpdateBanner(update);
+            } else {
+                feedback.textContent = t('updater.up_to_date');
+                feedback.className = 'text-xs font-label-md px-3 py-2 rounded-sm border border-secondary/40 bg-secondary-container/20 text-secondary';
+            }
+        } catch (err) {
+            feedback.textContent = t('updater.error') + err;
+            feedback.className = 'text-xs font-label-md px-3 py-2 rounded-sm border border-error/50 bg-error-container/20 text-error';
+        } finally {
+            btn.disabled = false;
+        }
     });
 
     document.getElementById('btn-emergency-unblock')?.addEventListener('click', async () => {
@@ -501,14 +578,17 @@ function ensureSettingsModalMounted() {
         e.preventDefault();
         const somAtivo = document.getElementById('settings-toggle-sound')?.checked ?? true;
         const autoIniciarDescanso = document.getElementById('settings-toggle-autobreak')?.checked ?? true;
+        const minimizarParaBandeja = document.getElementById('settings-toggle-tray')?.checked ?? true;
         const foco = Math.min(180, Math.max(1, parseInt(document.getElementById('settings-input-focus')?.value, 10) || 25));
         const pausa = Math.min(60, Math.max(1, parseInt(document.getElementById('settings-input-break')?.value, 10) || 5));
+        const pausaLonga = Math.min(60, Math.max(5, parseInt(document.getElementById('settings-input-long-break')?.value, 10) || 15));
 
         try {
-            await invokeTauri('atualizar_preferencias', { somAtivo, autoIniciarDescanso });
+            await invokeTauri('atualizar_preferencias', { somAtivo, autoIniciarDescanso, minimizarParaBandeja });
             const configAtualizada = await invokeTauri('atualizar_tempos', {
                 tempoFocoMinutos: foco,
-                tempoPausaMinutos: pausa
+                tempoPausaMinutos: pausa,
+                tempoPausaLongaMinutos: pausaLonga
             });
             if (configAtualizada) {
                 window.dispatchEvent(new CustomEvent('nostak:config-updated', { detail: configAtualizada }));
@@ -546,7 +626,11 @@ export class NostakHeader extends HTMLElement {
                     <img src="./IsotipoNostakV2.svg" alt="Logo Nostak" class="w-9 h-9 rounded-md border border-outline-variant/60 shrink-0 group-hover:scale-105 transition-transform duration-300" />
                     <span class="font-headline-md text-headline-md font-bold text-primary tracking-wide">Nostak</span>
                 </a>
-                <div class="flex items-center gap-4">
+                <div class="flex items-center gap-3">
+                    <a id="header-live-timer" href="index.html" class="hidden items-center gap-1.5 px-3 py-1 rounded-sm border border-primary/40 bg-primary/10 text-primary font-label-md text-xs tabular-nums hover:bg-primary/20 transition-colors">
+                        <span class="material-symbols-outlined text-sm" aria-hidden="true">sailing</span>
+                        <span id="header-live-timer-text">25:00</span>
+                    </a>
                     <button type="button" class="material-symbols-outlined text-on-surface-variant hover:text-primary hover:bg-surface-container-high p-2 rounded transition-colors" title="${t('nav.settings')}" aria-label="${t('nav.settings_aria')}" id="btn-header-settings">
                         settings
                     </button>
@@ -639,8 +723,8 @@ export class NostakSidebar extends HTMLElement {
             link.addEventListener('click', (e) => {
                 e.preventDefault();
                 const url = link.href;
-                if (window.__TAURI__?.core?.invoke) {
-                    window.__TAURI__.core.invoke('open_external_url', { url }).catch((err) => {
+                if (isTauriRuntime()) {
+                    invokeTauri('open_external_url', { url }).catch((err) => {
                         console.error('Erro ao abrir link externo:', err);
                     });
                 } else {
@@ -719,41 +803,93 @@ if (document.readyState === 'loading') {
     applyTranslations();
 }
 
+// Sincroniza idioma inicial com o backend Rust (para menu do tray e notificações)
+function syncLanguageToBackend() {
+    invokeTauri('atualizar_idioma', { idioma: getLanguage() }).catch(() => {});
+}
+
+// Exibe indicador discreto do timer no header quando o usuário navega para outras abas
+function initHeaderLiveTimerPill() {
+    const path = window.location.pathname.toLowerCase();
+    const isTimerPage = !path.includes('jornada') && !path.includes('listabloqueio') && !path.includes('bloqueio');
+    if (isTimerPage) return;
+
+    const updatePill = async () => {
+        const pill = document.getElementById('header-live-timer');
+        const text = document.getElementById('header-live-timer-text');
+        if (!pill || !text) return;
+
+        try {
+            const snap = await invokeTauri('obter_estado_timer');
+            if (!snap || snap.phase === 'idle') {
+                pill.classList.add('hidden');
+                pill.classList.remove('inline-flex');
+                return;
+            }
+            const mins = Math.floor((snap.seconds_remaining || 0) / 60).toString().padStart(2, '0');
+            const secs = ((snap.seconds_remaining || 0) % 60).toString().padStart(2, '0');
+            text.textContent = `${mins}:${secs}`;
+            pill.classList.remove('hidden');
+            pill.classList.add('inline-flex');
+        } catch (_) {}
+    };
+
+    updatePill();
+    setInterval(updatePill, 1000);
+}
+
+function showUpdateBanner(update) {
+    document.getElementById('nostak-update-banner')?.remove();
+    const banner = document.createElement('div');
+    banner.id = 'nostak-update-banner';
+    banner.className = 'fixed bottom-4 right-4 z-50 bg-surface-container-high border border-outline-variant text-on-surface px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 text-sm';
+
+    const label = document.createElement('span');
+    label.textContent = t('updater.available', { version: update.version });
+
+    const btnNow = document.createElement('button');
+    btnNow.type = 'button';
+    btnNow.id = 'btn-update-now';
+    btnNow.className = 'px-3 py-1 bg-primary text-on-primary rounded font-medium hover:opacity-90 transition-opacity';
+    btnNow.textContent = t('updater.btn_update');
+
+    const btnLater = document.createElement('button');
+    btnLater.type = 'button';
+    btnLater.id = 'btn-update-later';
+    btnLater.className = 'px-2 py-1 text-on-surface-variant hover:text-on-surface';
+    btnLater.textContent = t('updater.btn_later');
+
+    banner.append(label, btnNow, btnLater);
+    document.body.appendChild(banner);
+
+    btnLater.addEventListener('click', () => banner.remove());
+    btnNow.addEventListener('click', async () => {
+        btnNow.disabled = true;
+        btnNow.textContent = t('updater.downloading');
+        try {
+            await invokeTauri('instalar_atualizacao');
+        } catch (err) {
+            console.error('Erro ao atualizar:', err);
+            btnNow.disabled = false;
+            btnNow.textContent = t('updater.retry');
+        }
+    });
+}
+
 async function checkForUpdates() {
-    if (!window.__TAURI__?.core?.invoke) return;
+    if (!isTauriRuntime()) return;
     if (sessionStorage.getItem('nostak_update_checked')) return;
     sessionStorage.setItem('nostak_update_checked', '1');
 
     try {
-        const update = await window.__TAURI__.core.invoke('plugin:updater|check');
-        if (!update || !update.rid) return;
-
-        const banner = document.createElement('div');
-        banner.className = 'fixed bottom-4 right-4 z-50 bg-surface-container-high border border-outline-variant text-on-surface px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 text-sm';
-        banner.innerHTML = `
-            <span>Nova versão disponível: <strong>v${update.version}</strong></span>
-            <button type="button" id="btn-update-now" class="px-3 py-1 bg-primary text-on-primary rounded font-medium hover:opacity-90 transition-opacity">Atualizar</button>
-            <button type="button" id="btn-update-later" class="px-2 py-1 text-on-surface-variant hover:text-on-surface">Depois</button>
-        `;
-        document.body.appendChild(banner);
-
-        banner.querySelector('#btn-update-later').addEventListener('click', () => banner.remove());
-        banner.querySelector('#btn-update-now').addEventListener('click', async () => {
-            const btn = banner.querySelector('#btn-update-now');
-            btn.disabled = true;
-            btn.textContent = 'Baixando...';
-            try {
-                await window.__TAURI__.core.invoke('plugin:updater|download_and_install', { rid: update.rid });
-                await window.__TAURI__.core.invoke('plugin:process|restart');
-            } catch (err) {
-                console.error('Erro ao atualizar:', err);
-                btn.disabled = false;
-                btn.textContent = 'Tentar novamente';
-            }
-        });
+        const update = await invokeTauri('verificar_atualizacao');
+        if (!update || !update.version) return;
+        showUpdateBanner(update);
     } catch (err) {
         console.debug('Verificação de atualização ignorada:', err);
     }
 }
 
+syncLanguageToBackend();
+initHeaderLiveTimerPill();
 checkForUpdates();
